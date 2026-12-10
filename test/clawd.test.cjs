@@ -467,3 +467,19 @@ test('Important #5: manage-clawd handles another mod patching app.asar after Cla
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('clawd-svg-pets.js provides 32 animated SVGs from clawd-pet.vercel.app and typing uses working-typing', () => {
+  const { SVG_PETS } = require('../clawd-svg-pets.js');
+  assert.equal(Object.keys(SVG_PETS).length, 32);
+  assert.ok(SVG_PETS['working-typing'].includes('<svg'));
+
+  const resolved = resolveClip('working-typing');
+  assert.equal(resolved.kind, 'svg');
+  assert.equal(resolved.key, 'working-typing');
+
+  let clock = 1000;
+  const engine = createClawdEngine({ now: () => clock, random: () => 0.9 });
+  engine.onTyping();
+  assert.equal(engine.getState(), 'typing');
+  assert.equal(engine.getClip(), 'working-typing');
+});

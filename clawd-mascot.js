@@ -23,15 +23,27 @@
     ['sway', 3], ['lookAround', 3], ['LookingAroundEyesOnly', 2], ['turning', 3], ['point', 3], ['wave', 3],
     ['danceOnce', 3], ['excitedPick', 2], ['hula', 2], ['startHop', 2], ['Jumping', 2], ['breakOnce', 2],
     ['thinking', 1], ['lightbulb', 1], ['meditate', 1], ['danceCine', 1], ['confettiCine', 1], ['sparkCine', 1],
-    ['facepalm', 1], ['Dizzy', 1], ['breakCine', 1]
+    ['facepalm', 1], ['Dizzy', 1], ['breakCine', 1],
+    ['coffee', 2], ['coding', 2], ['gaming', 2], ['music', 2], ['dj', 1], ['ninja', 1],
+    ['pirate', 1], ['astronaut', 1], ['magic', 1], ['king', 1], ['superhero', 1],
+    ['skateboard', 2], ['surfing', 1], ['rocket', 1], ['love', 2], ['cool', 2],
+    ['mindblown', 1], ['yawning', 2]
   ];
 
-  const WORK_DESK = [['laptop', 5], ['desktop', 4], ['thinking', 3]];
+  const WORK_DESK = [
+    ['laptop', 4], ['desktop', 3], ['thinking', 2], ['coding', 3],
+    ['working-debugger', 2], ['working-building', 2], ['working-testing', 2],
+    ['working-deploying', 1], ['working-wizard', 1], ['working-juggling', 1],
+    ['working-rubber-duck', 2], ['working-firefighting', 1], ['working-tool-calling', 2]
+  ];
   const WORK_BEATS = [
     ['lookAround', 2], ['LookingAroundEyesOnly', 2], ['point', 2], ['thinking', 2], ['turning', 2],
-    ['lightbulb', 1], ['excitedPick', 1], ['sway', 1], ['startHop', 1], ['wave', 1]
+    ['lightbulb', 1], ['excitedPick', 1], ['sway', 1], ['startHop', 1], ['wave', 1], ['coffee', 1]
   ];
-  const CHEER = ['danceOnce', 'startHop', 'excitedPick', 'wave', 'Jumping', 'hula', 'breakOnce', 'confettiCine', 'sparkCine'];
+  const CHEER = [
+    'danceOnce', 'startHop', 'excitedPick', 'wave', 'Jumping', 'hula', 'breakOnce',
+    'confettiCine', 'sparkCine', 'celebrating', 'clapping', 'trophy'
+  ];
 
   function getSpriteData() {
     if (typeof globalThis !== 'undefined' && globalThis.__agyClawdSprites) {
@@ -41,6 +53,16 @@
       try { return require('./clawd-sprites.js'); } catch {}
     }
     return { SPRITES: {}, CLIPS: {} };
+  }
+
+  function getSvgPets() {
+    if (typeof globalThis !== 'undefined' && globalThis.__agyClawdSvgPets && globalThis.__agyClawdSvgPets.SVG_PETS) {
+      return globalThis.__agyClawdSvgPets.SVG_PETS;
+    }
+    if (typeof window === 'undefined' && typeof require === 'function') {
+      try { return require('./clawd-svg-pets.js').SVG_PETS || {}; } catch {}
+    }
+    return {};
   }
 
   function hexToRgba(hex) {
@@ -91,9 +113,12 @@
     return out;
   }
 
-  function resolveClip(clipName, spriteData = getSpriteData()) {
+  function resolveClip(clipName, spriteData = getSpriteData(), svgPets = getSvgPets()) {
     if (clipName === 'stand') {
-      return { sp: 'Swaying', start: 0, end: 0, fps: 1, loop: true };
+      return { kind: 'canvas', sp: 'Swaying', start: 0, end: 0, fps: 1, loop: true };
+    }
+    if (svgPets && svgPets[clipName]) {
+      return { kind: 'svg', key: clipName, sp: clipName, start: 0, end: 0, fps: 12, loop: true, durationMs: 2800 };
     }
     const CLIPS = spriteData.CLIPS || {};
     const c = CLIPS[clipName];
@@ -101,6 +126,7 @@
       const sp = decodeSprite(c.sp, spriteData);
       const maxIdx = sp ? sp.frames.length - 1 : 0;
       return {
+        kind: 'canvas',
         sp: c.sp,
         start: c.start || 0,
         end: c.end !== undefined ? Math.min(c.end, maxIdx) : maxIdx,
@@ -111,6 +137,7 @@
     const sp = decodeSprite(clipName, spriteData);
     const maxIdx = sp ? sp.frames.length - 1 : 0;
     return {
+      kind: 'canvas',
       sp: clipName,
       start: 0,
       end: maxIdx,
@@ -146,10 +173,11 @@
     const onStateChange = typeof opts.onStateChange === 'function' ? opts.onStateChange : null;
     const onClipChange = typeof opts.onClipChange === 'function' ? opts.onClipChange : null;
     const spriteData = opts.spriteData || getSpriteData();
+    const svgPets = opts.svgPets || getSvgPets();
 
     let state = 'idle';
     let clipName = 'stand';
-    let clip = resolveClip('stand', spriteData);
+    let clip = resolveClip('stand', spriteData, svgPets);
     let clipStartedAt = now();
     let clipUntil = 0;
     let x = 24;
@@ -172,7 +200,7 @@
 
     function setClip(name, untilMs = 0) {
       clipName = name;
-      clip = resolveClip(name, spriteData);
+      clip = resolveClip(name, spriteData, svgPets);
       clipStartedAt = now();
       clipUntil = untilMs;
       rememberClip(name);
@@ -180,6 +208,7 @@
     }
 
     function clipDurationMs(c) {
+      if (c.kind === 'svg') return c.durationMs || 2800;
       const count = Math.max(1, c.end - c.start + 1);
       return (count * 1000) / Math.max(1, c.fps);
     }
@@ -196,7 +225,7 @@
 
     function startRandomFlourish(t) {
       const picked = pickWeighted(FLOURISH, rand, recentClips);
-      const resolved = resolveClip(picked, spriteData);
+      const resolved = resolveClip(picked, spriteData, svgPets);
       const dur = resolved.loop ? Math.min(3600, clipDurationMs(resolved) * 2) : clipDurationMs(resolved);
       setClip(picked, t + dur);
       targetX = null;
@@ -239,7 +268,7 @@
       }
       if (state !== 'typing') {
         setState('typing');
-        setClip('LookingAroundEyesOnly', t + TYPING_TIMEOUT_MS);
+        setClip(svgPets['working-typing'] ? 'working-typing' : 'LookingAroundEyesOnly', t + TYPING_TIMEOUT_MS);
       }
     }
 
@@ -260,7 +289,7 @@
       } else if (prev > 0 && n === 0) {
         targetX = null;
         const cheer = CHEER[Math.floor(rand() * CHEER.length)] || 'danceOnce';
-        const dur = Math.max(DONE_DURATION_MS, clipDurationMs(resolveClip(cheer, spriteData)));
+        const dur = Math.max(DONE_DURATION_MS, clipDurationMs(resolveClip(cheer, spriteData, svgPets)));
         transientUntil = t + dur;
         setState('done');
         setClip(cheer, transientUntil);
@@ -273,7 +302,7 @@
       if (activeAgents > 0) return;
       targetX = null;
       const reaction = CHEER[Math.floor(rand() * CHEER.length)] || 'startHop';
-      const dur = Math.max(HAPPY_DURATION_MS, clipDurationMs(resolveClip(reaction, spriteData)));
+      const dur = Math.max(HAPPY_DURATION_MS, clipDurationMs(resolveClip(reaction, spriteData, svgPets)));
       transientUntil = t + dur;
       setState('happy');
       setClip(reaction, transientUntil);
@@ -359,7 +388,7 @@
       if (t - lastActivityAt >= SLEEP_AFTER_MS) {
         if (state !== 'sleep') {
           setState('sleep');
-          setClip('Meditating', 0);
+          setClip(svgPets.sleeping ? 'sleeping' : 'Meditating', 0);
         }
         x = clampX(x, composerWidth, MASCOT_W);
         return state;
@@ -422,6 +451,7 @@
     return {
       getState: () => state,
       getClip: () => clipName,
+      setClip: (name, durMs = 3200) => setClip(name, now() + durMs),
       getResolvedClip: () => clip,
       getCurrentFrameIndex,
       getPos: () => ({ x, dir, pinned }),
@@ -558,6 +588,21 @@
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
+.clawd-svg-slot {
+  display: none;
+  position: absolute;
+  left: -4px;
+  bottom: -6px;
+  width: 64px;
+  height: 64px;
+  pointer-events: none;
+}
+.clawd-svg-slot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
 .bubble {
   position: absolute;
   bottom: ${MASCOT_H - 6}px;
@@ -580,7 +625,8 @@
   transform: translate3d(-50%, 0, 0) scale(1);
 }
 @media (prefers-reduced-motion: reduce) {
-  .track, .clawd-hit, .sprite-flip, .bubble {
+  .track, .clawd-hit, .sprite-flip, .bubble, .clawd-svg-slot * {
+    animation: none !important;
     transition: none !important;
   }
 }
@@ -734,7 +780,11 @@
     if (ctx) ctx.imageSmoothingEnabled = false;
     const imageData = ctx && typeof ctx.createImageData === 'function' ? ctx.createImageData(CW, CH) : null;
 
+    const svgSlot = doc.createElement('div');
+    svgSlot.className = 'clawd-svg-slot';
+
     flip.appendChild(canvas);
+    flip.appendChild(svgSlot);
     hit.appendChild(flip);
     carriage.appendChild(bubble);
     carriage.appendChild(hit);
@@ -748,7 +798,9 @@
       : null;
 
     const spriteData = getSpriteData();
+    const svgPets = getSvgPets();
     let lastSpriteKey = '';
+    let activeSvgKey = '';
 
     function applyVisualState(s) {
       track.dataset.state = s;
@@ -765,6 +817,7 @@
       pinned: prefs.pinned,
       reducedMotion: Boolean(mediaQuery && mediaQuery.matches),
       spriteData,
+      svgPets,
       onStateChange: applyVisualState
     });
 
@@ -909,8 +962,24 @@
     let lastTs = 0;
 
     function drawCurrentFrame() {
-      if (!ctx || !imageData) return;
       const resolved = engine.getResolvedClip();
+      if (resolved.kind === 'svg') {
+        if (activeSvgKey !== resolved.key) {
+          activeSvgKey = resolved.key;
+          lastSpriteKey = '';
+          canvas.style.display = 'none';
+          svgSlot.style.display = 'block';
+          svgSlot.innerHTML = svgPets[resolved.key] || '';
+        }
+        return;
+      }
+      if (activeSvgKey) {
+        activeSvgKey = '';
+        svgSlot.style.display = 'none';
+        svgSlot.innerHTML = '';
+        canvas.style.display = 'block';
+      }
+      if (!ctx || !imageData) return;
       const idx = engine.getCurrentFrameIndex();
       const key = `${resolved.sp}@${idx}`;
       if (key === lastSpriteKey) return;

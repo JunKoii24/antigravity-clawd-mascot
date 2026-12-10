@@ -80,15 +80,15 @@ node manage-clawd.cjs install "C:\Path\To\Antigravity\resources\app.asar"
 | <img src="docs/confetti.gif" width="144" alt="confetti"> | <img src="docs/meditate.gif" width="144" alt="meditate"> | <img src="docs/dizzy.gif" width="144" alt="dizzy"> | <img src="docs/crab.gif" width="144" alt="crab walk"> |
 | confetti / done | meditate / sleep | dizzy | crab walk |
 
-Uses the official **25 pixel sprites & 26 animation clips** from `clawd-quest` / `claude-pet`, rendered pixel-perfect on `<canvas width="48" height="40">` (`image-rendering: pixelated`):
+Uses **25 official `clawd-quest` pixel sprites (26 clips)** from [yuyongyan29-dev/claude-pet](https://github.com/yuyongyan29-dev/claude-pet) **plus 32 animated SVGs** from [abderrahimghazali/clawd-pet](https://clawd-pet.vercel.app/) (58 total animations):
 
 | Mood / Trigger | Animations & Random Behaviors |
 | --- | --- |
-| **Idle & Random Wander** | Alternates between `stand`, random gaits (`walk`, `crabRun`, `run`), and weighted random flourishes (`wave`, `lookAround`, `LookingAroundEyesOnly`, `turning`, `point`, `sway`, `danceOnce`, `excitedPick`, `hula`, `startHop`, `Jumping`, `breakOnce`, `thinking`, `lightbulb`, `meditate`, `danceCine`, `confettiCine`, `sparkCine`, `facepalm`, `Dizzy`, `breakCine`) with recent-clip anti-repeat history |
-| **Typing** | `LookingAroundEyesOnly` when typing in the chat composer (decays back to `idle` after `1.2s`) |
-| **Agent Thinking** | Triggered via `agent:update-active-count > 0` — alternates between desk work (`laptop`, `desktop`, `thinking`) and pacing / work beats (`•••` bubble) |
-| **Task Done** | Triggered when `activeCount` drops `> 0 → 0` — random celebration (`confettiCine`, `sparkCine`, `danceOnce`, `Jumping`, `hula`, `breakOnce`, ...) with `✦ done` bubble |
-| **Sleep** | After `45s` of inactivity — `Meditating` at `4 fps` with `zZz` bubble |
+| **Idle & Random Wander** | Alternates between `stand`, random gaits (`walk`, `crabRun`, `run`), and 39 weighted random flourishes (`wave`, `lookAround`, `LookingAroundEyesOnly`, `turning`, `point`, `sway`, `danceOnce`, `excitedPick`, `hula`, `startHop`, `Jumping`, `breakOnce`, `coffee`, `coding`, `gaming`, `music`, `dj`, `ninja`, `pirate`, `astronaut`, `magic`, `king`, `superhero`, `skateboard`, `surfing`, `rocket`, `love`, `cool`, `mindblown`, `yawning`, `confettiCine`, `sparkCine`, `facepalm`, `Dizzy`, ...) with recent-clip anti-repeat history |
+| **Typing** | `working-typing` (furious laptop typing with floating data bits) when typing in the chat composer (decays back to `idle` after `1.2s`) |
+| **Agent Thinking** | Triggered via `agent:update-active-count > 0` — alternates between desk work (`laptop`, `desktop`, `thinking`, `coding`, `working-debugger`, `working-building`, `working-testing`, `working-deploying`, `working-wizard`, `working-juggling`, `working-rubber-duck`, `working-firefighting`, `working-tool-calling`) and pacing / work beats (`•••` bubble) |
+| **Task Done** | Triggered when `activeCount` drops `> 0 → 0` — random celebration (`confettiCine`, `sparkCine`, `danceOnce`, `Jumping`, `hula`, `breakOnce`, `celebrating`, `clapping`, `trophy`, ...) with `✦ done` bubble |
+| **Sleep** | After `45s` of inactivity — `sleeping` / `Meditating` with `zZz` bubble |
 | **Click Reaction** | Random cheer jump/dance on click |
 
 ## Features
@@ -123,7 +123,8 @@ node --test test/clawd.test.cjs
 
 ```text
 clawd-sprites.js    Official clawd-quest pixel sprite data & clips (25 sprites, 26 clips)
-clawd-mascot.js     Canvas renderer, state machine, random clip scheduler & DOM tracker
+clawd-svg-pets.js   32 animated SVG pets from clawd-pet.vercel.app (MIT License)
+clawd-mascot.js     Canvas + SVG renderer, state machine, random clip scheduler & DOM tracker
 manage-clawd.cjs    Zero-dependency app.asar patcher CLI (install/verify/status/restore)
 install.ps1         Windows PowerShell installer wrapper
 install.sh          Linux Bash installer wrapper
