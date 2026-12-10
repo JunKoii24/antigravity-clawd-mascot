@@ -65,7 +65,7 @@
       const t = now();
       const prev = activeAgents;
       activeAgents = n;
-      touch(t);
+      if (n > 0 || prev > 0) touch(t);
       if (n > 0) {
         transientUntil = 0;
         setState('thinking');
@@ -273,7 +273,7 @@
   left: 0;
   width: 0;
   height: 0;
-  z-index: 2147483640;
+  z-index: 9990;
   pointer-events: none;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -283,12 +283,14 @@
   left: 0;
   height: ${MASCOT_H}px;
   pointer-events: none;
+  visibility: hidden;
   opacity: 0;
   transform: translate3d(0, 0, 0) scale(0.95);
-  transition: opacity 180ms var(--ease-out);
+  transition: opacity 180ms var(--ease-out), visibility 180ms;
   will-change: transform, opacity;
 }
 .track.visible {
+  visibility: visible;
   opacity: 1;
 }
 .carriage {
@@ -314,12 +316,15 @@
   position: relative;
   width: ${MASCOT_W}px;
   height: ${MASCOT_H}px;
-  pointer-events: auto;
+  pointer-events: none;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
   transform-origin: 50% 90%;
   transition: transform 150ms var(--ease-out), opacity 150ms var(--ease-out);
+}
+.track.visible .clawd-hit {
+  pointer-events: auto;
 }
 @media (hover: hover) and (pointer: fine) {
   .clawd-hit:hover {
@@ -469,13 +474,18 @@
 }
 `.trim();
 
+  const EXCLUDED_EDITOR_SEL =
+    '.monaco-editor, .xterm, .quick-input-widget, .find-widget, .suggest-widget, .rename-box, ' +
+    '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], ' +
+    '[data-radix-popper-content-wrapper], [data-floating-ui-portal], .agy-user-bubble, [data-clawd-ignore]';
+
+  const POPUP_OVERLAP_SEL =
+    '[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"], ' +
+    '[data-radix-popper-content-wrapper], [data-floating-ui-portal]';
+
   function isExcludedEditor(el) {
     if (!el || !el.closest) return true;
-    return Boolean(
-      el.closest(
-        '.monaco-editor, .xterm, .quick-input-widget, .find-widget, .suggest-widget, .rename-box, [data-clawd-ignore]'
-      )
-    );
+    return Boolean(el.closest(EXCLUDED_EDITOR_SEL));
   }
 
   function climbToComposerCard(editor, win) {
@@ -490,7 +500,7 @@
       const radius = parseFloat(st.borderRadius) || 0;
       const hasBorder = (parseFloat(st.borderTopWidth) || 0) > 0 || st.boxShadow !== 'none';
       const cls = String(cur.className || '');
-      if (radius >= 6 || hasBorder || /composer|chat-input|prompt|input-box|message-box/i.test(cls)) {
+      if (radius >= 6 || hasBorder || /surface-composer|composer|chat-input|prompt|input-box|message-box/i.test(cls)) {
         best = cur;
       }
     }
@@ -498,17 +508,22 @@
   }
 
   function findComposerBox(doc, win) {
-    const candidates = doc.querySelectorAll(
-      '[data-clawd-composer], textarea, [contenteditable="true"], [contenteditable=""]'
-    );
+    const direct = doc.querySelectorAll('.agy-sheet .surface-composer, .surface-composer, [data-clawd-composer]');
+    for (const box of direct) {
+      const r = box.getBoundingClientRect();
+      if (r.width >= 140 && r.height >= 24 && r.bottom > 40 && r.top < win.innerHeight - 8 && r.top >= MASCOT_H - 6) {
+        const st = win.getComputedStyle(box);
+        if (st.display !== 'none' && st.visibility !== 'hidden' && Number(st.opacity) !== 0) {
+          return box;
+        }
+      }
+    }
+
+    const candidates = doc.querySelectorAll('textarea, [contenteditable="true"], [contenteditable=""]');
     let bestBox = null;
     let bestScore = -Infinity;
 
     for (const el of candidates) {
-      if (el.hasAttribute && el.hasAttribute('data-clawd-composer')) {
-        const r = el.getBoundingClientRect();
-        if (r.width >= 140 && r.height >= 24) return el;
-      }
       if (isExcludedEditor(el)) continue;
       const r = el.getBoundingClientRect();
       if (r.width < 120 || r.height < 16) continue;
@@ -520,7 +535,6 @@
       const br = box.getBoundingClientRect();
       if (br.top < MASCOT_H - 6) continue;
 
-      // Prefer editors lower/right in the window (typical Antigravity chat panel composer)
       const hint = `${el.getAttribute('placeholder') || ''} ${el.getAttribute('aria-label') || ''} ${box.className || ''}`;
       let score = br.top * 0.4 + Math.min(br.width, 680) * 0.3;
       if (/ask|chat|message|prompt|antigravity|agent|composer|follow/i.test(hint)) score += 500;
@@ -530,6 +544,22 @@
       }
     }
     return bestBox;
+  }
+
+  function hasOverlappingPopup(doc, win, left, top, width) {
+    const popups = doc.querySelectorAll(POPUP_OVERLAP_SEL);
+    const right = left + width;
+    const bottom = top + MASCOT_H;
+    for (const p of popups) {
+      const r = p.getBoundingClientRect();
+      if (r.width < 20 || r.height < 16) continue;
+      if (r.right < left || r.left > right || r.bottom < top || r.top > bottom) continue;
+      const st = win.getComputedStyle(p);
+      if (st.display !== 'none' && st.visibility !== 'hidden' && Number(st.opacity) !== 0) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function bubbleTextFor(state, pinned) {
@@ -544,12 +574,16 @@
     const doc = win.document;
     if (!doc || !doc.documentElement) return null;
 
-    let prefs = { pinned: false, hidden: false };
+    let prefs = { pinned: false };
+    let sessionHidden = false;
+    let destroyed = false;
+    const ac = typeof AbortController === 'function' ? new AbortController() : null;
+    const listenOpts = (extra = {}) => (ac ? { ...extra, signal: ac.signal } : extra);
+
     try {
       const saved = JSON.parse(win.localStorage.getItem(PREFS_KEY) || '{}');
       if (saved && typeof saved === 'object') {
         prefs.pinned = Boolean(saved.pinned);
-        prefs.hidden = Boolean(saved.hidden);
       }
     } catch {}
     const savePrefs = () => {
@@ -611,7 +645,7 @@
     });
 
     if (mediaQuery && typeof mediaQuery.addEventListener === 'function') {
-      mediaQuery.addEventListener('change', (e) => engine.setReducedMotion(e.matches));
+      mediaQuery.addEventListener('change', (e) => engine.setReducedMotion(e.matches), listenOpts());
     }
 
     hit.addEventListener('click', (e) => {
@@ -630,22 +664,36 @@
     });
 
     let currentBox = null;
+    let observedBox = null;
     let boxWidth = 360;
     let resizeObs = null;
     let scanTimer = 0;
+    let lastScanTs = -1000;
+    let lastPopupCheckTs = -1000;
+    let popupBlocked = false;
+    let lastLeft = NaN, lastTop = NaN, lastW = NaN, lastX = NaN, lastDir = 0;
 
-    function syncTrackPosition() {
-      if (prefs.hidden) {
+    function bindResizeObserver(nextBox) {
+      if (!resizeObs || nextBox === observedBox) return;
+      resizeObs.disconnect();
+      observedBox = nextBox || null;
+      if (observedBox) resizeObs.observe(observedBox);
+    }
+
+    function syncTrackPosition(allowScan = false, ts = 0) {
+      if (destroyed || sessionHidden) {
         track.classList.remove('visible');
         return;
       }
       if (!currentBox || !currentBox.isConnected) {
-        currentBox = findComposerBox(doc, win);
-        if (resizeObs) {
-          resizeObs.disconnect();
-          if (currentBox) resizeObs.observe(currentBox);
+        if (allowScan && ts - lastScanTs >= 600) {
+          lastScanTs = ts;
+          currentBox = findComposerBox(doc, win);
+        } else if (!currentBox || !currentBox.isConnected) {
+          currentBox = null;
         }
       }
+      bindResizeObserver(currentBox);
       if (!currentBox) {
         track.classList.remove('visible');
         return;
@@ -658,22 +706,43 @@
       boxWidth = r.width;
       const topY = Math.max(2, Math.round(r.top - MASCOT_H + 4));
       const leftX = Math.round(r.left);
-      track.style.width = `${Math.round(r.width)}px`;
-      track.style.transform = `translate3d(${leftX}px, ${topY}px, 0) scale(1)`;
+      const w = Math.round(r.width);
+
+      if (allowScan || ts - lastPopupCheckTs >= 250) {
+        lastPopupCheckTs = ts;
+        popupBlocked = hasOverlappingPopup(doc, win, leftX, topY, w);
+      }
+      if (popupBlocked) {
+        track.classList.remove('visible');
+        return;
+      }
+
+      if (w !== lastW) {
+        lastW = w;
+        track.style.width = `${w}px`;
+      }
+      if (leftX !== lastLeft || topY !== lastTop) {
+        lastLeft = leftX;
+        lastTop = topY;
+        track.style.transform = `translate3d(${leftX}px, ${topY}px, 0) scale(1)`;
+      }
       track.classList.add('visible');
     }
 
     if (typeof win.ResizeObserver === 'function') {
-      resizeObs = new win.ResizeObserver(() => syncTrackPosition());
+      resizeObs = new win.ResizeObserver(() => syncTrackPosition(false, lastTs));
     }
 
     const scheduleScan = () => {
-      if (scanTimer) return;
+      if (destroyed || scanTimer) return;
       scanTimer = win.setTimeout(() => {
         scanTimer = 0;
+        if (destroyed) return;
         currentBox = findComposerBox(doc, win);
-        syncTrackPosition();
-      }, 220);
+        popupBlocked = false;
+        lastPopupCheckTs = -1000;
+        syncTrackPosition(false, lastTs);
+      }, 250);
     };
 
     const mutObs = typeof win.MutationObserver === 'function'
@@ -684,23 +753,25 @@
     }
 
     const onEditorInput = (e) => {
+      if (destroyed) return;
       const target = e.target;
       if (!target || !target.closest) return;
       const editor = target.closest('textarea, [contenteditable="true"], [contenteditable=""]');
       if (!editor || isExcludedEditor(editor)) return;
-      if (currentBox && !currentBox.contains(editor)) {
+      if (!currentBox || !currentBox.contains || !currentBox.contains(editor)) {
         currentBox = climbToComposerCard(editor, win);
+        bindResizeObserver(currentBox);
       }
       engine.onTyping();
     };
 
-    doc.addEventListener('input', onEditorInput, true);
+    doc.addEventListener('input', onEditorInput, listenOpts({ capture: true }));
     doc.addEventListener('keydown', (e) => {
       if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
       onEditorInput(e);
-    }, true);
-    win.addEventListener('resize', syncTrackPosition, { passive: true });
-    win.addEventListener('scroll', syncTrackPosition, { passive: true, capture: true });
+    }, listenOpts({ capture: true }));
+    win.addEventListener('resize', () => syncTrackPosition(false, lastTs), listenOpts({ passive: true }));
+    win.addEventListener('scroll', () => syncTrackPosition(false, lastTs), listenOpts({ passive: true, capture: true }));
 
     // Chain-safe IPC hook for Antigravity's running agent count
     let unhookIpc = () => {};
@@ -715,51 +786,62 @@
     let lastTs = 0;
 
     function frame(ts) {
-      if (doc.hidden) {
+      if (destroyed || doc.hidden) {
         rafId = 0;
         lastTs = 0;
         return;
       }
       const dt = lastTs ? ts - lastTs : 16;
       lastTs = ts;
-      syncTrackPosition();
+      syncTrackPosition(true, ts);
       engine.step(dt, boxWidth);
       const pos = engine.getPos();
-      carriage.style.transform = `translate3d(${pos.x.toFixed(1)}px, 0, 0)`;
-      flip.classList.toggle('left', pos.dir < 0);
+      const rx = Number(pos.x.toFixed(1));
+      if (rx !== lastX) {
+        lastX = rx;
+        carriage.style.transform = `translate3d(${rx}px, 0, 0)`;
+      }
+      if (pos.dir !== lastDir) {
+        lastDir = pos.dir;
+        flip.classList.toggle('left', pos.dir < 0);
+      }
       rafId = win.requestAnimationFrame(frame);
     }
 
     function startLoop() {
-      if (!rafId && !doc.hidden) {
+      if (!destroyed && !rafId && !doc.hidden) {
         lastTs = 0;
         rafId = win.requestAnimationFrame(frame);
       }
     }
 
     doc.addEventListener('visibilitychange', () => {
+      if (destroyed) return;
       if (doc.hidden) {
         if (rafId) { win.cancelAnimationFrame(rafId); rafId = 0; }
       } else {
         startLoop();
       }
-    });
+    }, listenOpts());
 
-    syncTrackPosition();
+    currentBox = findComposerBox(doc, win);
+    lastScanTs = 0;
+    syncTrackPosition(false, 0);
     startLoop();
 
     return {
       engine,
       host,
-      syncTrackPosition,
+      syncTrackPosition: () => syncTrackPosition(false, lastTs),
       setHidden(v) {
-        prefs.hidden = Boolean(v);
-        savePrefs();
-        syncTrackPosition();
+        sessionHidden = Boolean(v);
+        syncTrackPosition(false, lastTs);
       },
       destroy() {
-        if (rafId) win.cancelAnimationFrame(rafId);
-        if (scanTimer) win.clearTimeout(scanTimer);
+        destroyed = true;
+        if (ac) ac.abort();
+        if (rafId) { win.cancelAnimationFrame(rafId); rafId = 0; }
+        if (scanTimer) { win.clearTimeout(scanTimer); scanTimer = 0; }
         if (resizeObs) resizeObs.disconnect();
         if (mutObs) mutObs.disconnect();
         unhookIpc();
@@ -771,10 +853,12 @@
   const api = {
     MASCOT_W,
     MASCOT_H,
+    STYLES,
     clampX,
     createClawdEngine,
     wrapIpcInvoke,
     buildClawdSvg,
+    isExcludedEditor,
     findComposerBox,
     mountClawdMascot
   };
@@ -784,20 +868,24 @@
     return;
   }
 
-  if (typeof window !== 'undefined') {
-    if (window.self !== window.top) return;
-    if (window.__agyClawdInstalled) return;
-    window.__agyClawdInstalled = true;
-    window.__agyClawd = api;
-    if (!window.__agyClawdNoAutoMount) {
-      const boot = () => {
-        if (!window.document || !window.document.body) {
-          window.addEventListener('DOMContentLoaded', boot, { once: true });
-          return;
-        }
-        window.__agyClawdInstance = mountClawdMascot(window);
-      };
-      boot();
+  try {
+    if (typeof window !== 'undefined') {
+      if (window.self !== window.top) return;
+      if (window.__agyClawdInstalled) return;
+      window.__agyClawdInstalled = true;
+      window.__agyClawd = api;
+      if (!window.__agyClawdNoAutoMount) {
+        const boot = () => {
+          try {
+            if (!window.document || !window.document.body) {
+              window.addEventListener('DOMContentLoaded', boot, { once: true });
+              return;
+            }
+            window.__agyClawdInstance = mountClawdMascot(window);
+          } catch {}
+        };
+        boot();
+      }
     }
-  }
+  } catch {}
 })();

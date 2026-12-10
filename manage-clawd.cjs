@@ -159,6 +159,88 @@ function formatPatchBlock(script) {
   return '\n\n' + MARKER + '\n;\n' + script + '\n' + END_MARKER + '\n';
 }
 
+function stripPatchBlock(preload) {
+  if (typeof preload !== 'string' || !preload.includes(MARKER)) return null;
+  const startIdx = preload.indexOf('\n\n' + MARKER);
+  const s = startIdx >= 0 ? startIdx : preload.indexOf(MARKER);
+  const endIdx = preload.indexOf(END_MARKER, s);
+  if (endIdx < 0) return null;
+  let after = endIdx + END_MARKER.length;
+  if (preload[after] === '\r') after++;
+  if (preload[after] === '\n') after++;
+  return preload.slice(0, s) + preload.slice(after);
+}
+
+function rebuildPreloadAsar(sourceBytes, transformPreload) {
+  const { header, dataStart } = parse(sourceBytes);
+  const chunks = [];
+  let offset = 0;
+
+  function walk(tree, prefix = '') {
+    for (const [name, item] of Object.entries(tree.files || {})) {
+      const p = prefix ? prefix + '/' + name : name;
+      if (item.files) { walk(item, p); continue; }
+      if (item.unpacked || item.link) continue;
+      const off = Number(item.offset), sz = Number(item.size);
+      if (!Number.isFinite(off) || !Number.isFinite(sz) || off < 0 || sz < 0 || dataStart + off + sz > sourceBytes.length) {
+        throw Error('Unexpected ASAR format');
+      }
+      let content = sourceBytes.subarray(dataStart + off, dataStart + off + sz);
+      if (p === 'dist/preload.js') {
+        content = Buffer.from(transformPreload(content.toString('utf8')), 'utf8');
+        const blockSize = (item.integrity && item.integrity.blockSize) || 4194304;
+        const blocks = [];
+        for (let i = 0; i < content.length; i += blockSize) {
+          blocks.push(sha(content.subarray(i, i + blockSize)));
+        }
+        item.integrity = { algorithm: 'SHA256', hash: sha(content), blockSize, blocks };
+      }
+      item.offset = String(offset);
+      item.size = content.length;
+      offset += content.length;
+      chunks.push(content);
+    }
+  }
+
+  walk(header);
+  const json = Buffer.from(JSON.stringify(header), 'utf8');
+  const padded = Math.ceil((4 + json.length) / 4) * 4;
+  const head = Buffer.alloc(4 + padded);
+  head.writeUInt32LE(padded, 0);
+  head.writeUInt32LE(json.length, 4);
+  json.copy(head, 8);
+  const size = Buffer.alloc(8);
+  size.writeUInt32LE(4, 0);
+  size.writeUInt32LE(head.length, 4);
+  const output = Buffer.concat([size, head, ...chunks]);
+
+  const decoded = parse(output);
+  (function verify(tree) {
+    for (const item of Object.values(tree.files || {})) {
+      if (item.files) { verify(item); continue; }
+      if (item.unpacked || item.link) continue;
+      const data = output.subarray(decoded.dataStart + Number(item.offset), decoded.dataStart + Number(item.offset) + item.size);
+      if (data.length !== item.size) throw Error('Repacked archive verification failed');
+      if (item.integrity) {
+        if (sha(data) !== item.integrity.hash) throw Error('Repacked archive verification failed');
+        if (Array.isArray(item.integrity.blocks)) {
+          const bs = item.integrity.blockSize || 4194304;
+          if (data.length > 0 && Math.ceil(data.length / bs) !== item.integrity.blocks.length) {
+            throw Error('Repacked archive verification failed');
+          }
+          for (let i = 0, bi = 0; i < data.length; i += bs, bi++) {
+            if (sha(data.subarray(i, i + bs)) !== item.integrity.blocks[bi]) {
+              throw Error('Repacked archive verification failed');
+            }
+          }
+        }
+      }
+    }
+  })(decoded.header);
+
+  return output;
+}
+
 function inspect(original, script, targetDir = appDirOf(resolveArchive())) {
   const errors = [], warnings = [];
   let pkg = {};
@@ -191,71 +273,7 @@ function inspect(original, script, targetDir = appDirOf(resolveArchive())) {
 }
 
 function repack(original, script) {
-  const { header, dataStart } = parse(original);
-  const chunks = [];
-  let offset = 0;
-
-  function walk(tree, prefix = '') {
-    for (const [name, item] of Object.entries(tree.files || {})) {
-      const p = prefix ? prefix + '/' + name : name;
-      if (item.files) { walk(item, p); continue; }
-      if (item.unpacked || item.link) continue;
-      const off = Number(item.offset), sz = Number(item.size);
-      if (!Number.isFinite(off) || !Number.isFinite(sz) || off < 0 || sz < 0 || dataStart + off + sz > original.length) {
-        throw Error('Unexpected ASAR format');
-      }
-      let content = original.subarray(dataStart + off, dataStart + off + sz);
-      if (p === 'dist/preload.js') {
-        content = Buffer.concat([content, Buffer.from(formatPatchBlock(script), 'utf8')]);
-        const blockSize = (item.integrity && item.integrity.blockSize) || 4194304;
-        const blocks = [];
-        for (let i = 0; i < content.length; i += blockSize) {
-          blocks.push(sha(content.subarray(i, i + blockSize)));
-        }
-        item.integrity = { algorithm: 'SHA256', hash: sha(content), blockSize, blocks };
-      }
-      item.offset = String(offset);
-      item.size = content.length;
-      offset += content.length;
-      chunks.push(content);
-    }
-  }
-
-  walk(header);
-  const json = Buffer.from(JSON.stringify(header), 'utf8');
-  const padded = Math.ceil((4 + json.length) / 4) * 4;
-  const head = Buffer.alloc(4 + padded);
-  head.writeUInt32LE(padded, 0);
-  head.writeUInt32LE(json.length, 4);
-  json.copy(head, 8);
-  const size = Buffer.alloc(8);
-  size.writeUInt32LE(4, 0);
-  size.writeUInt32LE(head.length, 4);
-  const output = Buffer.concat([size, head, ...chunks]);
-
-  // Verify every packed file after rebuilding offsets and SHA-256 block integrity
-  const decoded = parse(output);
-  (function verify(tree) {
-    for (const item of Object.values(tree.files || {})) {
-      if (item.files) { verify(item); continue; }
-      if (item.unpacked || item.link) continue;
-      const data = output.subarray(decoded.dataStart + Number(item.offset), decoded.dataStart + Number(item.offset) + item.size);
-      if (data.length !== item.size) throw Error('Repacked archive verification failed');
-      if (item.integrity) {
-        if (sha(data) !== item.integrity.hash) throw Error('Repacked archive verification failed');
-        if (Array.isArray(item.integrity.blocks)) {
-          const bs = item.integrity.blockSize || 4194304;
-          for (let i = 0, bi = 0; i < data.length; i += bs, bi++) {
-            if (sha(data.subarray(i, i + bs)) !== item.integrity.blocks[bi]) {
-              throw Error('Repacked archive verification failed');
-            }
-          }
-        }
-      }
-    }
-  })(decoded.header);
-
-  return output;
+  return rebuildPreloadAsar(original, (preload) => preload + formatPatchBlock(script));
 }
 
 function permissionError(p) {
@@ -334,28 +352,39 @@ function main() {
   const r = readReceipt(receipt, backup);
 
   if (action === 'restore') {
-    if (!r || !fs.existsSync(backup)) throw Error('No Clawd mascot backup found.');
-    if (digest === r.original) {
+    const curPreload = packedText(current, 'dist/preload.js') || '';
+    if (r && fs.existsSync(backup) && digest === r.patched) {
+      const b = fs.readFileSync(backup);
+      if (sha(b) !== r.original) throw Error('Backup checksum does not match receipt.');
+      replace(b, archive);
+      console.log('Original Antigravity ' + (r.version || '') + ' restored (Clawd mascot removed).');
+      return;
+    }
+    if (r && digest === r.original) {
       console.log('Original Antigravity archive is already restored.');
       return;
     }
-    if (digest !== r.patched) {
-      throw Error('The app archive changed since installation (likely an app update). Refusing to overwrite with an older backup.');
+    if (stripPatchBlock(curPreload) !== null) {
+      const stripped = rebuildPreloadAsar(current, (p) => stripPatchBlock(p));
+      replace(stripped, archive);
+      console.log('Removed Clawd mascot block in-place while preserving other patches.');
+      return;
     }
-    const b = fs.readFileSync(backup);
-    if (sha(b) !== r.original) throw Error('Backup checksum does not match receipt.');
-    replace(b, archive);
-    console.log('Original Antigravity ' + (r.version || '') + ' restored (Clawd mascot removed).');
-    return;
+    if (!r || !fs.existsSync(backup)) throw Error('No Clawd mascot backup found.');
+    throw Error('The app archive changed since installation (likely an app update). Nothing to restore.');
   }
 
   let original = current;
   let state = 'not installed';
+  const curPreload = packedText(current, 'dist/preload.js') || '';
   if (r && digest === r.patched) {
     if (!fs.existsSync(backup)) throw Error('Clawd mascot is installed but backup is missing at ' + backup);
     original = fs.readFileSync(backup);
     if (sha(original) !== r.original) throw Error('Original backup checksum does not match receipt.');
     state = 'installed';
+  } else if (stripPatchBlock(curPreload) !== null) {
+    original = rebuildPreloadAsar(current, (p) => stripPatchBlock(p));
+    state = 'installed (coexisting with another patch)';
   } else if (r && digest !== r.original) {
     state = 'removed or overwritten by an app update';
   }
@@ -394,11 +423,17 @@ function main() {
   try {
     if (fs.existsSync(backup) && sha(fs.readFileSync(backup)) !== sha(original)) {
       const old = backup + '.' + (r && r.version ? r.version : 'previous') + '-' + Date.now();
-      fs.renameSync(backup, old);
+      try { fs.renameSync(backup, old); } catch (e) {
+        if (['EACCES', 'EPERM'].includes(e.code)) throw permissionError(old);
+        throw e;
+      }
       movedOld = old;
     }
     if (!fs.existsSync(backup)) {
-      fs.writeFileSync(backup, original, { flag: 'wx' });
+      try { fs.writeFileSync(backup, original, { flag: 'wx' }); } catch (e) {
+        if (['EACCES', 'EPERM'].includes(e.code)) throw permissionError(backup);
+        throw e;
+      }
       createdBackup = true;
     }
     const next = {

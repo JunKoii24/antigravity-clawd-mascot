@@ -247,3 +247,202 @@ test('CLI install -> status -> verify -> restore round-trips byte-identically an
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+// --- Final Review Fix Pass Tests (Critical & Important) ---
+
+test('Critical #1: clawd-hit defaults to pointer-events: none unless track is visible', () => {
+  const { STYLES } = require('../clawd-mascot.js');
+  assert.match(STYLES, /\.clawd-hit\s*\{[^}]*pointer-events:\s*none/s);
+  assert.match(STYLES, /\.track\.visible\s+\.clawd-hit\s*\{[^}]*pointer-events:\s*auto/s);
+});
+
+test('Re-graded Important #8: periodic onAgents(0) when already idle does not block sleep', () => {
+  let clock = 0;
+  const engine = createClawdEngine({ now: () => clock, random: () => 0.9 });
+  clock = 20000;
+  engine.onAgents(0); // periodic heartbeat of 0 active agents
+  clock = 46000;
+  engine.step(16, 400);
+  assert.equal(engine.getState(), 'sleep');
+});
+
+test('Important #4: findComposerBox prefers .surface-composer and isExcludedEditor excludes dialogs/menus/bubbles/monaco', () => {
+  const { findComposerBox, isExcludedEditor } = require('../clawd-mascot.js');
+  for (const forbidden of ['[role="dialog"]', '[role="menu"]', '.agy-user-bubble', '.monaco-editor', '.xterm']) {
+    const fakeEl = { closest: (sel) => (sel.includes(forbidden) ? {} : null) };
+    assert.equal(isExcludedEditor(fakeEl), true, `expected ${forbidden} to be excluded`);
+  }
+  const makeEl = (opts) => ({
+    className: opts.className || '',
+    parentElement: opts.parent || null,
+    ownerDocument: { body: null },
+    hasAttribute: (k) => Boolean(opts.attrs && k in opts.attrs),
+    getAttribute: (k) => (opts.attrs && opts.attrs[k]) || '',
+    closest: (sel) => (opts.excluded && sel.includes(opts.excluded) ? {} : null),
+    getBoundingClientRect: () => opts.rect || { left: 100, top: 500, bottom: 560, width: 400, height: 60 }
+  });
+
+  const dialogEditor = makeEl({ excluded: '[role="dialog"]' });
+  const bubbleEditor = makeEl({ excluded: '.agy-user-bubble' });
+  const surfaceCard = makeEl({
+    className: 'surface-composer',
+    rect: { left: 80, top: 620, bottom: 700, width: 500, height: 80 }
+  });
+  const realEditor = makeEl({
+    parent: surfaceCard,
+    attrs: { placeholder: 'Ask anything' },
+    rect: { left: 90, top: 630, bottom: 680, width: 480, height: 50 }
+  });
+
+  const doc = {
+    body: {},
+    querySelectorAll: (sel) => {
+      if (sel.includes('.surface-composer')) return [surfaceCard];
+      return [dialogEditor, bubbleEditor, realEditor];
+    }
+  };
+  const win = {
+    innerHeight: 900,
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1', borderRadius: '12px', borderTopWidth: '1px', boxShadow: 'none' })
+  };
+
+  const found = findComposerBox(doc, win);
+  assert.equal(found, surfaceCard);
+});
+
+test('Critical #2, Important #3 & #6: mountClawdMascot throttles DOM scan, binds ResizeObserver on late mount, and cleans up on destroy', () => {
+  const { mountClawdMascot } = require('../clawd-mascot.js');
+  let queryCalls = 0;
+  let observedNode = null;
+  let rafCb = null;
+  let rafCount = 0;
+  const docListeners = new Map();
+
+  const lateComposer = {
+    isConnected: true,
+    className: 'surface-composer',
+    hasAttribute: () => true,
+    getBoundingClientRect: () => ({ left: 50, top: 400, bottom: 470, right: 450, width: 400, height: 70 })
+  };
+  let showComposer = false;
+
+  const makeNode = () => {
+    const node = {
+      style: {},
+      dataset: {},
+      children: [],
+      classList: {
+        _set: new Set(),
+        add(c) { this._set.add(c); },
+        remove(c) { this._set.delete(c); },
+        toggle(c, f) { if (f) this._set.add(c); else this._set.delete(c); },
+        contains(c) { return this._set.has(c); }
+      },
+      appendChild(ch) { this.children.push(ch); return ch; },
+      addEventListener() {},
+      remove() {}
+    };
+    node.attachShadow = () => makeNode();
+    return node;
+  };
+
+  const doc = {
+    hidden: false,
+    documentElement: makeNode(),
+    body: makeNode(),
+    createElement: () => makeNode(),
+    querySelectorAll: (sel) => {
+      if (sel.includes('[role="dialog"]')) return [];
+      queryCalls++;
+      return showComposer ? [lateComposer] : [];
+    },
+    addEventListener(type, fn, opts) {
+      docListeners.set(type, { fn, signal: opts && opts.signal });
+    }
+  };
+
+  const win = {
+    innerHeight: 800,
+    document: doc,
+    localStorage: { getItem: () => null, setItem: () => {} },
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
+    ResizeObserver: class {
+      observe(el) { observedNode = el; }
+      disconnect() { observedNode = null; }
+    },
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    requestAnimationFrame(cb) { rafCount++; rafCb = cb; return rafCount; },
+    cancelAnimationFrame() { rafCb = null; },
+    setTimeout(fn) { return 1; },
+    clearTimeout() {},
+    addEventListener() {}
+  };
+
+  const inst = mountClawdMascot(win);
+  const initialQueries = queryCalls;
+
+  // Run 10 animation frames while composer is absent -> should NOT re-query DOM every frame!
+  for (let i = 1; i <= 10; i++) {
+    if (rafCb) rafCb(i * 16);
+  }
+  assert.equal(queryCalls, initialQueries, 'findComposerBox must not run on every animation frame');
+
+  // Now composer appears and scan runs (after cooldown >= 600ms)
+  showComposer = true;
+  if (rafCb) rafCb(1000);
+  assert.equal(observedNode, lateComposer, 'ResizeObserver must attach when composer appears late');
+
+  // Destroy and simulate visibilitychange -> must NOT resurrect RAF
+  inst.destroy();
+  const afterDestroyRaf = rafCount;
+  const vis = docListeners.get('visibilitychange');
+  if (vis && (!vis.signal || !vis.signal.aborted)) {
+    vis.fn();
+  }
+  assert.equal(rafCount, afterDestroyRaf, 'visibilitychange after destroy() must not restart RAF');
+});
+
+test('Important #5: manage-clawd handles another mod patching app.asar after Clawd installation', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clawd-multimod-test-'));
+  try {
+    const resDir = path.join(tmpDir, 'resources');
+    fs.mkdirSync(resDir, { recursive: true });
+    const asarPath = path.join(resDir, 'app.asar');
+    const cli = path.join(__dirname, '..', 'manage-clawd.cjs');
+
+    const baseAsar = makeSyntheticAsar({
+      'package.json': JSON.stringify({ productName: 'Antigravity', version: '2.36.0', main: 'dist/main.js' }),
+      'dist/main.js': '"use strict";\n',
+      'dist/preload.js': '"use strict";\nconst electron_1 = require("electron");\n'
+    });
+    fs.writeFileSync(asarPath, baseAsar);
+
+    // 1. Install Clawd first
+    execFileSync(process.execPath, [cli, 'install', asarPath], { encoding: 'utf8' });
+
+    // 2. Simulate another mod (like ascii-wallpapers) appending to dist/preload.js afterwards
+    const clawdPatchedPreload = packedText(fs.readFileSync(asarPath), 'dist/preload.js');
+    const withSecondMod = makeSyntheticAsar({
+      'package.json': JSON.stringify({ productName: 'Antigravity', version: '2.36.0', main: 'dist/main.js' }),
+      'dist/main.js': '"use strict";\n',
+      'dist/preload.js': clawdPatchedPreload + '\n// BEGIN OTHER MOD\nwindow.__otherMod = 1;\n'
+    });
+    fs.writeFileSync(asarPath, withSecondMod);
+
+    // 3. status should recognize Clawd is still installed and ready to patch/upgrade
+    const statusOut = execFileSync(process.execPath, [cli, 'status', asarPath], { encoding: 'utf8' });
+    assert.match(statusOut, /installed/i);
+    assert.match(statusOut, /Ready to patch/i);
+
+    // 4. Re-installing Clawd updates in-place while preserving the second mod
+    execFileSync(process.execPath, [cli, 'install', asarPath], { encoding: 'utf8' });
+    const afterReinstallPreload = packedText(fs.readFileSync(asarPath), 'dist/preload.js');
+    assert.ok(afterReinstallPreload.includes('// BEGIN OTHER MOD'));
+    assert.equal(afterReinstallPreload.split(MARKER).length - 1, 1, 'must not duplicate MARKER');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
