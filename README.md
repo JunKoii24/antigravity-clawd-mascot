@@ -106,6 +106,7 @@ Uses **25 official `clawd-quest` pixel sprites (26 clips)** from [yuyongyan29-de
 | --- | --- |
 | **Click Clawd** | Plays a random cheer / jump animation |
 | **Double-click Clawd** | Pins / unpins Clawd in place (saved in `localStorage`) |
+| **`Ctrl + Shift + M`** (or **Right-click Clawd**) | Opens the **Animation Picker** menu to check/uncheck which of the 173 animations can play, search, preview any move, or hide/show Clawd |
 
 ## Try Without Closing Antigravity
 

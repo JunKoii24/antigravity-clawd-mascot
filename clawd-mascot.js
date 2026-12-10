@@ -164,9 +164,11 @@
     return Math.min(max, Math.max(min, x));
   }
 
-  function pickWeighted(items, rand, recent = []) {
-    const filtered = items.filter(([name]) => !recent.includes(name));
-    const pool = filtered.length ? filtered : items;
+  function pickWeighted(items, rand, recent = [], disabled = null) {
+    const enabled = disabled && disabled.size > 0 ? items.filter(([name]) => !disabled.has(name)) : items;
+    if (!enabled.length) return null;
+    const filtered = enabled.filter(([name]) => !recent.includes(name));
+    const pool = filtered.length ? filtered : enabled;
     let total = 0;
     for (let i = 0; i < pool.length; i++) total += pool[i][1];
     let r = rand() * total;
@@ -175,6 +177,15 @@
       if (r <= 0) return pool[i][0];
     }
     return pool[pool.length - 1][0];
+  }
+
+  function listAllAnimations(spriteData = getSpriteData(), svgPets = getSvgPets()) {
+    const clips = Object.keys((spriteData && spriteData.CLIPS) || {});
+    const svgs = Object.keys(svgPets || {});
+    return [
+      ...clips.map((name) => ({ name, kind: 'sprite' })),
+      ...svgs.map((name) => ({ name, kind: 'svg' }))
+    ];
   }
 
   function createClawdEngine(opts = {}) {
@@ -201,7 +212,22 @@
     let nextDecisionAt = now() + 1800;
     let pinned = Boolean(opts.pinned);
     let reducedMotion = Boolean(opts.reducedMotion);
+    let disabledClips = new Set(Array.isArray(opts.disabledClips) ? opts.disabledClips : []);
     const recentClips = [];
+
+    function setDisabledClips(list) {
+      disabledClips = new Set(Array.isArray(list) ? list : []);
+    }
+
+    function pickEnabled(items, useRecent = false) {
+      return pickWeighted(items, rand, useRecent ? recentClips : [], disabledClips);
+    }
+
+    function pickCheer() {
+      const enabled = pools.cheer.filter((name) => !disabledClips.has(name));
+      if (!enabled.length) return 'stand';
+      return enabled[Math.floor(rand() * enabled.length)];
+    }
 
     function rememberClip(name) {
       if (name === 'stand' || name in GAIT_SPEED) return;
@@ -235,7 +261,12 @@
     }
 
     function startRandomFlourish(t) {
-      const picked = pickWeighted(pools.flourish, rand, recentClips);
+      const picked = pickEnabled(pools.flourish, true);
+      if (!picked) {
+        setClip('stand', 0);
+        targetX = null;
+        return;
+      }
       const resolved = resolveClip(picked, spriteData, svgPets);
       const dur = resolved.loop ? Math.min(3600, clipDurationMs(resolved) * 2) : clipDurationMs(resolved);
       setClip(picked, t + dur);
@@ -247,7 +278,11 @@
         startRandomFlourish(t);
         return;
       }
-      const gait = pickWeighted(GAITS, rand);
+      const gait = pickEnabled(GAITS, false);
+      if (!gait) {
+        startRandomFlourish(t);
+        return;
+      }
       const min = EDGE_PAD;
       const max = Math.max(min, composerWidth - MASCOT_W - EDGE_PAD);
       const span = Math.min(220, max - min);
@@ -294,12 +329,12 @@
         targetX = null;
         setState('thinking');
         if (prev === 0) {
-          const desk = pickWeighted(pools.workDesk, rand);
+          const desk = pickEnabled(pools.workDesk, false) || 'stand';
           setClip(desk, t + 4500 + Math.floor(rand() * 3500));
         }
       } else if (prev > 0 && n === 0) {
         targetX = null;
-        const cheer = CHEER[Math.floor(rand() * CHEER.length)] || 'danceOnce';
+        const cheer = pickCheer();
         const dur = Math.max(DONE_DURATION_MS, clipDurationMs(resolveClip(cheer, spriteData, svgPets)));
         transientUntil = t + dur;
         setState('done');
@@ -312,7 +347,7 @@
       touch(t);
       if (activeAgents > 0) return;
       targetX = null;
-      const reaction = CHEER[Math.floor(rand() * CHEER.length)] || 'startHop';
+      const reaction = pickCheer();
       const dur = Math.max(HAPPY_DURATION_MS, clipDurationMs(resolveClip(reaction, spriteData, svgPets)));
       transientUntil = t + dur;
       setState('happy');
@@ -365,19 +400,19 @@
           if (Math.abs(targetX - x) <= stepPx) {
             x = targetX;
             targetX = null;
-            const beat = rand() < 0.65 ? pickWeighted(pools.workDesk, rand) : pickWeighted(WORK_BEATS, rand, recentClips);
+            const beat = (rand() < 0.65 ? pickEnabled(pools.workDesk, false) : pickEnabled(WORK_BEATS, true)) || 'stand';
             setClip(beat, t + 3200 + Math.floor(rand() * 3500));
           } else {
             x += Math.sign(targetX - x) * stepPx;
           }
         } else if (t >= clipUntil) {
-          if (canMove && rand() < 0.38) {
+          if (canMove && rand() < 0.38 && !disabledClips.has('walk')) {
             const dest = clampX(EDGE_PAD + rand() * (composerWidth - MASCOT_W - EDGE_PAD * 2), composerWidth, MASCOT_W);
             dir = dest >= x ? 1 : -1;
             targetX = dest;
             setClip('walk', t + 4000);
           } else {
-            const beat = rand() < 0.6 ? pickWeighted(pools.workDesk, rand) : pickWeighted(WORK_BEATS, rand, recentClips);
+            const beat = (rand() < 0.6 ? pickEnabled(pools.workDesk, false) : pickEnabled(WORK_BEATS, true)) || 'stand';
             setClip(beat, t + 2800 + Math.floor(rand() * 3200));
           }
         }
@@ -473,6 +508,8 @@
       triggerFlourish,
       setPinned,
       setReducedMotion,
+      setDisabledClips,
+      getDisabledClips: () => [...disabledClips],
       setWalkForTest,
       step
     };
@@ -641,11 +678,114 @@
     transition: none !important;
   }
 }
+.picker {
+  display: none;
+  position: fixed;
+  right: 20px;
+  bottom: 72px;
+  width: 320px;
+  max-height: 420px;
+  flex-direction: column;
+  background: #161922;
+  color: #e8ecf4;
+  border: 1px solid #2e364d;
+  border-radius: 12px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52);
+  font: 12.5px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+  pointer-events: auto;
+  overflow: hidden;
+}
+.picker.open {
+  display: flex;
+}
+.picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid #262d42;
+  font-weight: 600;
+}
+.picker-close {
+  background: transparent;
+  color: #93a0b8;
+  border: none;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+.picker-bar {
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #262d42;
+}
+.picker-search {
+  flex: 1;
+  min-width: 0;
+  background: #0f1117;
+  color: #e8ecf4;
+  border: 1px solid #2e364d;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font: inherit;
+  outline: none;
+}
+.picker-btn {
+  background: #23293a;
+  color: #e8ecf4;
+  border: 1px solid #2e364d;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font: 500 11.5px/1.2 inherit;
+  cursor: pointer;
+}
+.picker-btn:hover { background: #2d354b; }
+.picker-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.picker-row:hover { background: rgba(255, 255, 255, 0.05); }
+.picker-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.picker-tag {
+  font: 600 10px/1 ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: #f4a386;
+  background: rgba(217, 119, 87, 0.14);
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+.picker-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 12px;
+  border-top: 1px solid #262d42;
+  font-size: 11px;
+  color: #93a0b8;
+}
 `.trim();
 
   const EXCLUDED_EDITOR_SEL =
     '.monaco-editor, .xterm, .quick-input-widget, .find-widget, .suggest-widget, .rename-box, ' +
-    '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], ' +
+    '#agy-clawd-mascot-host, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], ' +
     '[data-radix-popper-content-wrapper], [data-floating-ui-portal], .agy-user-bubble, [data-clawd-ignore]';
 
   const POPUP_OVERLAP_SEL =
@@ -743,8 +883,9 @@
     const doc = win.document;
     if (!doc || !doc.documentElement) return null;
 
-    let prefs = { pinned: false };
+    let prefs = { pinned: false, disabledClips: [] };
     let sessionHidden = false;
+    let pickerOpen = false;
     let destroyed = false;
     const ac = typeof AbortController === 'function' ? new AbortController() : null;
     const listenOpts = (extra = {}) => (ac ? { ...extra, signal: ac.signal } : extra);
@@ -753,6 +894,7 @@
       const saved = JSON.parse(win.localStorage.getItem(PREFS_KEY) || '{}');
       if (saved && typeof saved === 'object') {
         prefs.pinned = Boolean(saved.pinned);
+        if (Array.isArray(saved.disabledClips)) prefs.disabledClips = saved.disabledClips;
       }
     } catch {}
     const savePrefs = () => {
@@ -778,7 +920,7 @@
 
     const hit = doc.createElement('div');
     hit.className = 'clawd-hit';
-    hit.title = 'Clawd — Click: jump/cheer • Double-click: pin/unpin';
+    hit.title = 'Clawd — Click: jump • Double-click: pin • Right-click / Ctrl+Shift+M: menu';
 
     const flip = doc.createElement('div');
     flip.className = 'sprite-flip';
@@ -800,8 +942,54 @@
     carriage.appendChild(bubble);
     carriage.appendChild(hit);
     track.appendChild(carriage);
+    const picker = doc.createElement('div');
+    picker.className = 'picker';
+    const pickerHead = doc.createElement('div');
+    pickerHead.className = 'picker-head';
+    const pickerTitle = doc.createElement('span');
+    const pickerClose = doc.createElement('button');
+    pickerClose.className = 'picker-close';
+    pickerClose.textContent = '✕';
+    pickerHead.appendChild(pickerTitle);
+    pickerHead.appendChild(pickerClose);
+
+    const pickerBar = doc.createElement('div');
+    pickerBar.className = 'picker-bar';
+    const pickerSearch = doc.createElement('input');
+    pickerSearch.className = 'picker-search';
+    pickerSearch.type = 'search';
+    pickerSearch.placeholder = 'Tìm animation...';
+    const btnAll = doc.createElement('button');
+    btnAll.className = 'picker-btn';
+    btnAll.textContent = 'Tất cả';
+    const btnNone = doc.createElement('button');
+    btnNone.className = 'picker-btn';
+    btnNone.textContent = 'Bỏ hết';
+    pickerBar.appendChild(pickerSearch);
+    pickerBar.appendChild(btnAll);
+    pickerBar.appendChild(btnNone);
+
+    const pickerList = doc.createElement('div');
+    pickerList.className = 'picker-list';
+
+    const pickerFoot = doc.createElement('div');
+    pickerFoot.className = 'picker-foot';
+    const footHint = doc.createElement('span');
+    footHint.textContent = 'Ctrl+Shift+M • Click tên để xem thử';
+    const btnToggleHide = doc.createElement('button');
+    btnToggleHide.className = 'picker-btn';
+    btnToggleHide.textContent = 'Ẩn/Hiện';
+    pickerFoot.appendChild(footHint);
+    pickerFoot.appendChild(btnToggleHide);
+
+    picker.appendChild(pickerHead);
+    picker.appendChild(pickerBar);
+    picker.appendChild(pickerList);
+    picker.appendChild(pickerFoot);
+
     shadow.appendChild(styleEl);
     shadow.appendChild(track);
+    shadow.appendChild(picker);
     (doc.body || doc.documentElement).appendChild(host);
 
     const mediaQuery = typeof win.matchMedia === 'function'
@@ -826,10 +1014,90 @@
 
     const engine = createClawdEngine({
       pinned: prefs.pinned,
+      disabledClips: prefs.disabledClips,
       reducedMotion: Boolean(mediaQuery && mediaQuery.matches),
       spriteData,
       svgPets,
       onStateChange: applyVisualState
+    });
+
+    const allAnims = listAllAnimations(spriteData, svgPets);
+    const disabledSet = new Set(prefs.disabledClips);
+    const rowItems = [];
+
+    function syncDisabledToEngine() {
+      prefs.disabledClips = [...disabledSet];
+      engine.setDisabledClips(prefs.disabledClips);
+      savePrefs();
+      const enabledCount = allAnims.length - disabledSet.size;
+      pickerTitle.textContent = `Clawd Animations (${enabledCount}/${allAnims.length})`;
+    }
+
+    function buildPickerRows() {
+      pickerList.innerHTML = '';
+      rowItems.length = 0;
+      for (const item of allAnims) {
+        const row = doc.createElement('div');
+        row.className = 'picker-row';
+        const cb = doc.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !disabledSet.has(item.name);
+        cb.addEventListener('change', () => {
+          if (cb.checked) disabledSet.delete(item.name);
+          else disabledSet.add(item.name);
+          syncDisabledToEngine();
+        });
+        const label = doc.createElement('span');
+        label.className = 'picker-name';
+        label.textContent = item.name;
+        label.title = 'Click để chạy thử ' + item.name;
+        label.addEventListener('click', () => {
+          engine.setClip(item.name, 4000);
+          drawCurrentFrame();
+        });
+        const tag = doc.createElement('span');
+        tag.className = 'picker-tag';
+        tag.textContent = item.kind === 'svg' ? 'SVG' : 'SPR';
+        row.appendChild(cb);
+        row.appendChild(label);
+        row.appendChild(tag);
+        pickerList.appendChild(row);
+        rowItems.push({ row, cb, name: item.name });
+      }
+      syncDisabledToEngine();
+    }
+
+    function setPickerOpen(open) {
+      pickerOpen = Boolean(open);
+      picker.classList.toggle('open', pickerOpen);
+      if (pickerOpen) {
+        if (!rowItems.length) buildPickerRows();
+        if (typeof pickerSearch.focus === 'function') pickerSearch.focus();
+      }
+    }
+
+    pickerSearch.addEventListener('input', () => {
+      const q = String(pickerSearch.value || '').trim().toLowerCase();
+      for (const it of rowItems) {
+        it.row.style.display = !q || it.name.toLowerCase().includes(q) ? 'flex' : 'none';
+      }
+    });
+    btnAll.addEventListener('click', () => {
+      disabledSet.clear();
+      for (const it of rowItems) it.cb.checked = true;
+      syncDisabledToEngine();
+    });
+    btnNone.addEventListener('click', () => {
+      for (const it of rowItems) {
+        disabledSet.add(it.name);
+        it.cb.checked = false;
+      }
+      syncDisabledToEngine();
+    });
+    pickerClose.addEventListener('click', () => setPickerOpen(false));
+    btnToggleHide.addEventListener('click', () => {
+      sessionHidden = !sessionHidden;
+      syncTrackPosition(false, lastTs);
     });
 
     if (mediaQuery && typeof mediaQuery.addEventListener === 'function') {
@@ -849,6 +1117,12 @@
       savePrefs();
       engine.onClick();
       applyVisualState(engine.getState());
+    });
+
+    hit.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setPickerOpen(!pickerOpen);
     });
 
     let currentBox = null;
@@ -955,6 +1229,17 @@
 
     doc.addEventListener('input', onEditorInput, listenOpts({ capture: true }));
     doc.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && String(e.key || '').toLowerCase() === 'm') {
+        e.preventDefault();
+        e.stopPropagation();
+        setPickerOpen(!pickerOpen);
+        return;
+      }
+      if (pickerOpen && e.key === 'Escape') {
+        e.preventDefault();
+        setPickerOpen(false);
+        return;
+      }
       if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
       onEditorInput(e);
     }, listenOpts({ capture: true }));
@@ -1048,6 +1333,7 @@
     return {
       engine,
       host,
+      togglePicker: () => setPickerOpen(!pickerOpen),
       syncTrackPosition: () => syncTrackPosition(false, lastTs),
       setHidden(v) {
         sessionHidden = Boolean(v);
@@ -1076,6 +1362,7 @@
     FLOURISH,
     CHEER,
     buildPools,
+    listAllAnimations,
     clampX,
     decodeSprite,
     resolveClip,

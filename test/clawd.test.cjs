@@ -489,3 +489,30 @@ test('clawd-svg-pets.js provides all 147 animated SVGs from clawd-pet.vercel.app
   assert.equal(engine.getState(), 'typing');
   assert.equal(engine.getClip(), 'working-typing');
 });
+
+test('disabledClips filters random flourish/cheer pools and falls back to stand if all disabled', () => {
+  let clock = 0;
+  const engine = createClawdEngine({
+    now: () => clock,
+    random: () => 0.8,
+    disabledClips: ['sway', 'lookAround', 'LookingAroundEyesOnly', 'turning', 'point', 'wave']
+  });
+
+  // Only enable 'coffee' and disable everything else
+  const { FLOURISH, buildPools } = require('../clawd-mascot.js');
+  const { SVG_PETS } = require('../clawd-svg-pets.js');
+  const pools = buildPools(SVG_PETS);
+  const allExceptCoffee = pools.flourish.map(([k]) => k).filter((k) => k !== 'coffee');
+  engine.setDisabledClips(allExceptCoffee);
+
+  clock += 3000;
+  engine.step(16, 400);
+  assert.equal(engine.getClip(), 'coffee');
+
+  // If every flourish is disabled, engine stays safely on 'stand'
+  engine.setDisabledClips([...allExceptCoffee, 'coffee']);
+  clock += 5000;
+  engine.step(16, 400);
+  engine.step(16, 400);
+  assert.equal(engine.getClip(), 'stand');
+});
