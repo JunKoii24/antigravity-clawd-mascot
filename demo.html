@@ -138,10 +138,6 @@
       <button id="btn-walk">🐾 Đi tuần (Walk / Crab / Run)</button>
       <button id="btn-flourish">🎲 Hoạt ảnh ngẫu nhiên</button>
       <button id="btn-happy">✦ Nhảy vui (Click)</button>
-      <button id="btn-menu">☑ Menu chọn (Ctrl+Shift+M)</button>
-      <select id="clip-select" aria-label="Chọn animation cụ thể" style="background:#23293a;color:#e8ecf4;border:1px solid #2e364d;border-radius:8px;padding:6px 10px;font-size:12.5px;">
-        <option value="">-- Chọn thử mọi animation (173) --</option>
-      </select>
     </div>
 
     <div class="composer-card" data-clawd-composer>
@@ -154,27 +150,11 @@
   </div>
 
   <script src="./clawd-sprites.js"></script>
-  <script src="./clawd-svg-pets.js"></script>
   <script src="./clawd-mascot.js"></script>
   <script>
     window.addEventListener('DOMContentLoaded', () => {
       const badge = document.getElementById('state-badge');
-      const select = document.getElementById('clip-select');
       const inst = window.__agyClawdInstance;
-      const sp = window.__agyClawdSprites || { CLIPS: {} };
-      const svgs = (window.__agyClawdSvgPets && window.__agyClawdSvgPets.SVG_PETS) || {};
-      const allClips = [...Object.keys(sp.CLIPS), ...Object.keys(svgs)];
-      for (const name of allClips) {
-        const opt = document.createElement('option');
-        opt.value = name;
-        opt.textContent = name + (svgs[name] ? ' (SVG)' : '');
-        select.appendChild(opt);
-      }
-      select.addEventListener('change', () => {
-        if (select.value && inst && inst.engine) {
-          inst.engine.setClip(select.value, 4000);
-        }
-      });
       setInterval(() => {
         if (inst && inst.engine) {
           const p = inst.engine.getPos();
@@ -190,7 +170,6 @@
       document.getElementById('btn-walk').addEventListener('click', () => inst.engine.setWalkForTest(1));
       document.getElementById('btn-flourish').addEventListener('click', () => inst.engine.triggerFlourish());
       document.getElementById('btn-happy').addEventListener('click', () => inst.engine.onClick());
-      document.getElementById('btn-menu').addEventListener('click', () => inst.togglePicker());
     });
   </script>
 </body>

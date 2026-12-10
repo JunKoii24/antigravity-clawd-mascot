@@ -394,7 +394,6 @@ function main() {
     modVersion = String(JSON.parse(fs.readFileSync(path.join(__dirname, 'version.json'), 'utf8')).version || '1.0.0').trim();
   } catch {}
   const script = fs.readFileSync(path.join(__dirname, 'clawd-sprites.js'), 'utf8') + '\n' +
-    fs.readFileSync(path.join(__dirname, 'clawd-svg-pets.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(__dirname, 'clawd-mascot.js'), 'utf8');
   const report = inspect(original, script, appDir);
   const label = 'Antigravity ' + report.version;

@@ -19,41 +19,19 @@
   const GAITS = [['walk', 6], ['crabRun', 2], ['run', 2]];
   const GAIT_SPEED = { walk: 48, crabRun: 58, run: 128 };
 
-  const BASE_FLOURISH = [
+  const FLOURISH = [
     ['sway', 3], ['lookAround', 3], ['LookingAroundEyesOnly', 2], ['turning', 3], ['point', 3], ['wave', 3],
     ['danceOnce', 3], ['excitedPick', 2], ['hula', 2], ['startHop', 2], ['Jumping', 2], ['breakOnce', 2],
     ['thinking', 1], ['lightbulb', 1], ['meditate', 1], ['danceCine', 1], ['confettiCine', 1], ['sparkCine', 1],
     ['facepalm', 1], ['Dizzy', 1], ['breakCine', 1]
   ];
 
-  const BASE_WORK_DESK = [['laptop', 4], ['desktop', 3], ['thinking', 2]];
+  const WORK_DESK = [['laptop', 5], ['desktop', 4], ['thinking', 3]];
   const WORK_BEATS = [
     ['lookAround', 2], ['LookingAroundEyesOnly', 2], ['point', 2], ['thinking', 2], ['turning', 2],
-    ['lightbulb', 1], ['excitedPick', 1], ['sway', 1], ['startHop', 1], ['wave', 1], ['coffee', 1]
+    ['lightbulb', 1], ['excitedPick', 1], ['sway', 1], ['startHop', 1], ['wave', 1]
   ];
-  const BASE_CHEER = [
-    'danceOnce', 'startHop', 'excitedPick', 'wave', 'Jumping', 'hula', 'breakOnce',
-    'confettiCine', 'sparkCine', 'celebrating', 'clapping', 'trophy', 'happy', 'star'
-  ];
-
-  const HTTP_OR_ALERT_RE = /^(?:\d{3}|error|disconnected|battery-low|hallucinating|sick|scared|crying|angry)$/;
-
-  function buildPools(svgPets) {
-    const flourish = [...BASE_FLOURISH];
-    const workDesk = [...BASE_WORK_DESK];
-    const keys = Object.keys(svgPets || {});
-    for (const k of keys) {
-      if (k.startsWith('working-') || k === 'coding' || k === 'loading' || k === 'security') {
-        workDesk.push([k, k === 'working-typing' ? 1 : 2]);
-      } else if (!HTTP_OR_ALERT_RE.test(k) && k !== 'sleeping') {
-        flourish.push([k, 1]);
-      }
-    }
-    return { flourish, workDesk, cheer: BASE_CHEER };
-  }
-
-  const FLOURISH = BASE_FLOURISH;
-  const CHEER = BASE_CHEER;
+  const CHEER = ['danceOnce', 'startHop', 'excitedPick', 'wave', 'Jumping', 'hula', 'breakOnce', 'confettiCine', 'sparkCine'];
 
   function getSpriteData() {
     if (typeof globalThis !== 'undefined' && globalThis.__agyClawdSprites) {
@@ -63,16 +41,6 @@
       try { return require('./clawd-sprites.js'); } catch {}
     }
     return { SPRITES: {}, CLIPS: {} };
-  }
-
-  function getSvgPets() {
-    if (typeof globalThis !== 'undefined' && globalThis.__agyClawdSvgPets && globalThis.__agyClawdSvgPets.SVG_PETS) {
-      return globalThis.__agyClawdSvgPets.SVG_PETS;
-    }
-    if (typeof window === 'undefined' && typeof require === 'function') {
-      try { return require('./clawd-svg-pets.js').SVG_PETS || {}; } catch {}
-    }
-    return {};
   }
 
   function hexToRgba(hex) {
@@ -123,20 +91,18 @@
     return out;
   }
 
-  function resolveClip(clipName, spriteData = getSpriteData(), svgPets = getSvgPets()) {
+  function resolveClip(clipName, spriteData = getSpriteData()) {
     if (clipName === 'stand') {
-      return { kind: 'canvas', sp: 'Swaying', start: 0, end: 0, fps: 1, loop: true };
+      return { sp: 'Swaying', start: 0, end: 0, fps: 1, loop: true };
     }
-    if (svgPets && svgPets[clipName]) {
-      return { kind: 'svg', key: clipName, sp: clipName, start: 0, end: 0, fps: 12, loop: true, durationMs: 2800 };
-    }
+    if (clipName === 'laptop') return { sp: 'Laptop', start: 2, end: 33, fps: 12, loop: true };
+    if (clipName === 'desktop') return { sp: 'Desktop', start: 2, end: 75, fps: 12, loop: true };
     const CLIPS = spriteData.CLIPS || {};
     const c = CLIPS[clipName];
     if (c) {
       const sp = decodeSprite(c.sp, spriteData);
       const maxIdx = sp ? sp.frames.length - 1 : 0;
       return {
-        kind: 'canvas',
         sp: c.sp,
         start: c.start || 0,
         end: c.end !== undefined ? Math.min(c.end, maxIdx) : maxIdx,
@@ -147,7 +113,6 @@
     const sp = decodeSprite(clipName, spriteData);
     const maxIdx = sp ? sp.frames.length - 1 : 0;
     return {
-      kind: 'canvas',
       sp: clipName,
       start: 0,
       end: maxIdx,
@@ -164,11 +129,9 @@
     return Math.min(max, Math.max(min, x));
   }
 
-  function pickWeighted(items, rand, recent = [], disabled = null) {
-    const enabled = disabled && disabled.size > 0 ? items.filter(([name]) => !disabled.has(name)) : items;
-    if (!enabled.length) return null;
-    const filtered = enabled.filter(([name]) => !recent.includes(name));
-    const pool = filtered.length ? filtered : enabled;
+  function pickWeighted(items, rand, recent = []) {
+    const filtered = items.filter(([name]) => !recent.includes(name));
+    const pool = filtered.length ? filtered : items;
     let total = 0;
     for (let i = 0; i < pool.length; i++) total += pool[i][1];
     let r = rand() * total;
@@ -179,27 +142,16 @@
     return pool[pool.length - 1][0];
   }
 
-  function listAllAnimations(spriteData = getSpriteData(), svgPets = getSvgPets()) {
-    const clips = Object.keys((spriteData && spriteData.CLIPS) || {});
-    const svgs = Object.keys(svgPets || {});
-    return [
-      ...clips.map((name) => ({ name, kind: 'sprite' })),
-      ...svgs.map((name) => ({ name, kind: 'svg' }))
-    ];
-  }
-
   function createClawdEngine(opts = {}) {
     const now = typeof opts.now === 'function' ? opts.now : () => Date.now();
     const rand = typeof opts.random === 'function' ? opts.random : () => Math.random();
     const onStateChange = typeof opts.onStateChange === 'function' ? opts.onStateChange : null;
     const onClipChange = typeof opts.onClipChange === 'function' ? opts.onClipChange : null;
     const spriteData = opts.spriteData || getSpriteData();
-    const svgPets = opts.svgPets || getSvgPets();
-    const pools = buildPools(svgPets);
 
     let state = 'idle';
     let clipName = 'stand';
-    let clip = resolveClip('stand', spriteData, svgPets);
+    let clip = resolveClip('stand', spriteData);
     let clipStartedAt = now();
     let clipUntil = 0;
     let x = 24;
@@ -212,22 +164,7 @@
     let nextDecisionAt = now() + 1800;
     let pinned = Boolean(opts.pinned);
     let reducedMotion = Boolean(opts.reducedMotion);
-    let disabledClips = new Set(Array.isArray(opts.disabledClips) ? opts.disabledClips : []);
     const recentClips = [];
-
-    function setDisabledClips(list) {
-      disabledClips = new Set(Array.isArray(list) ? list : []);
-    }
-
-    function pickEnabled(items, useRecent = false) {
-      return pickWeighted(items, rand, useRecent ? recentClips : [], disabledClips);
-    }
-
-    function pickCheer() {
-      const enabled = pools.cheer.filter((name) => !disabledClips.has(name));
-      if (!enabled.length) return 'stand';
-      return enabled[Math.floor(rand() * enabled.length)];
-    }
 
     function rememberClip(name) {
       if (name === 'stand' || name in GAIT_SPEED) return;
@@ -237,7 +174,7 @@
 
     function setClip(name, untilMs = 0) {
       clipName = name;
-      clip = resolveClip(name, spriteData, svgPets);
+      clip = resolveClip(name, spriteData);
       clipStartedAt = now();
       clipUntil = untilMs;
       rememberClip(name);
@@ -245,7 +182,6 @@
     }
 
     function clipDurationMs(c) {
-      if (c.kind === 'svg') return c.durationMs || 2800;
       const count = Math.max(1, c.end - c.start + 1);
       return (count * 1000) / Math.max(1, c.fps);
     }
@@ -261,13 +197,8 @@
     }
 
     function startRandomFlourish(t) {
-      const picked = pickEnabled(pools.flourish, true);
-      if (!picked) {
-        setClip('stand', 0);
-        targetX = null;
-        return;
-      }
-      const resolved = resolveClip(picked, spriteData, svgPets);
+      const picked = pickWeighted(FLOURISH, rand, recentClips);
+      const resolved = resolveClip(picked, spriteData);
       const dur = resolved.loop ? Math.min(3600, clipDurationMs(resolved) * 2) : clipDurationMs(resolved);
       setClip(picked, t + dur);
       targetX = null;
@@ -278,11 +209,7 @@
         startRandomFlourish(t);
         return;
       }
-      const gait = pickEnabled(GAITS, false);
-      if (!gait) {
-        startRandomFlourish(t);
-        return;
-      }
+      const gait = pickWeighted(GAITS, rand);
       const min = EDGE_PAD;
       const max = Math.max(min, composerWidth - MASCOT_W - EDGE_PAD);
       const span = Math.min(220, max - min);
@@ -314,10 +241,7 @@
       }
       if (state !== 'typing') {
         setState('typing');
-        const typeClip = !disabledClips.has('working-typing') && svgPets['working-typing']
-          ? 'working-typing'
-          : (!disabledClips.has('LookingAroundEyesOnly') ? 'LookingAroundEyesOnly' : 'stand');
-        setClip(typeClip, t + TYPING_TIMEOUT_MS);
+        setClip('LookingAroundEyesOnly', t + TYPING_TIMEOUT_MS);
       }
     }
 
@@ -332,13 +256,13 @@
         targetX = null;
         setState('thinking');
         if (prev === 0) {
-          const desk = pickEnabled(pools.workDesk, false) || 'stand';
+          const desk = pickWeighted(WORK_DESK, rand);
           setClip(desk, t + 4500 + Math.floor(rand() * 3500));
         }
       } else if (prev > 0 && n === 0) {
         targetX = null;
-        const cheer = pickCheer();
-        const dur = Math.max(DONE_DURATION_MS, clipDurationMs(resolveClip(cheer, spriteData, svgPets)));
+        const cheer = CHEER[Math.floor(rand() * CHEER.length)] || 'danceOnce';
+        const dur = Math.max(DONE_DURATION_MS, clipDurationMs(resolveClip(cheer, spriteData)));
         transientUntil = t + dur;
         setState('done');
         setClip(cheer, transientUntil);
@@ -350,8 +274,8 @@
       touch(t);
       if (activeAgents > 0) return;
       targetX = null;
-      const reaction = pickCheer();
-      const dur = Math.max(HAPPY_DURATION_MS, clipDurationMs(resolveClip(reaction, spriteData, svgPets)));
+      const reaction = CHEER[Math.floor(rand() * CHEER.length)] || 'startHop';
+      const dur = Math.max(HAPPY_DURATION_MS, clipDurationMs(resolveClip(reaction, spriteData)));
       transientUntil = t + dur;
       setState('happy');
       setClip(reaction, transientUntil);
@@ -403,19 +327,19 @@
           if (Math.abs(targetX - x) <= stepPx) {
             x = targetX;
             targetX = null;
-            const beat = (rand() < 0.65 ? pickEnabled(pools.workDesk, false) : pickEnabled(WORK_BEATS, true)) || 'stand';
+            const beat = rand() < 0.65 ? pickWeighted(WORK_DESK, rand) : pickWeighted(WORK_BEATS, rand, recentClips);
             setClip(beat, t + 3200 + Math.floor(rand() * 3500));
           } else {
             x += Math.sign(targetX - x) * stepPx;
           }
         } else if (t >= clipUntil) {
-          if (canMove && rand() < 0.38 && !disabledClips.has('walk')) {
+          if (canMove && rand() < 0.38) {
             const dest = clampX(EDGE_PAD + rand() * (composerWidth - MASCOT_W - EDGE_PAD * 2), composerWidth, MASCOT_W);
             dir = dest >= x ? 1 : -1;
             targetX = dest;
             setClip('walk', t + 4000);
           } else {
-            const beat = (rand() < 0.6 ? pickEnabled(pools.workDesk, false) : pickEnabled(WORK_BEATS, true)) || 'stand';
+            const beat = rand() < 0.6 ? pickWeighted(WORK_DESK, rand) : pickWeighted(WORK_BEATS, rand, recentClips);
             setClip(beat, t + 2800 + Math.floor(rand() * 3200));
           }
         }
@@ -437,10 +361,7 @@
       if (t - lastActivityAt >= SLEEP_AFTER_MS) {
         if (state !== 'sleep') {
           setState('sleep');
-          const sleepClip = !disabledClips.has('sleeping') && svgPets.sleeping
-            ? 'sleeping'
-            : (!disabledClips.has('Meditating') ? 'Meditating' : 'stand');
-          setClip(sleepClip, 0);
+          setClip('Meditating', 0);
         }
         x = clampX(x, composerWidth, MASCOT_W);
         return state;
@@ -503,12 +424,6 @@
     return {
       getState: () => state,
       getClip: () => clipName,
-      setClip: (name, durMs = 3200) => {
-        targetX = null;
-        transientUntil = 0;
-        if (activeAgents === 0) setState('idle');
-        setClip(name, now() + durMs);
-      },
       getResolvedClip: () => clip,
       getCurrentFrameIndex,
       getPos: () => ({ x, dir, pinned }),
@@ -519,8 +434,6 @@
       triggerFlourish,
       setPinned,
       setReducedMotion,
-      setDisabledClips,
-      getDisabledClips: () => [...disabledClips],
       setWalkForTest,
       step
     };
@@ -647,21 +560,6 @@
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
-.clawd-svg-slot {
-  display: none;
-  position: absolute;
-  left: -4px;
-  bottom: -6px;
-  width: 64px;
-  height: 64px;
-  pointer-events: none;
-}
-.clawd-svg-slot svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
 .bubble {
   position: absolute;
   bottom: ${MASCOT_H - 6}px;
@@ -684,119 +582,15 @@
   transform: translate3d(-50%, 0, 0) scale(1);
 }
 @media (prefers-reduced-motion: reduce) {
-  .track, .clawd-hit, .sprite-flip, .bubble, .clawd-svg-slot * {
-    animation: none !important;
+  .track, .clawd-hit, .sprite-flip, .bubble {
     transition: none !important;
   }
-}
-.picker {
-  display: none;
-  position: fixed;
-  right: 20px;
-  bottom: 72px;
-  width: 320px;
-  max-height: 420px;
-  flex-direction: column;
-  background: #161922;
-  color: #e8ecf4;
-  border: 1px solid #2e364d;
-  border-radius: 12px;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52);
-  font: 12.5px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
-  pointer-events: auto;
-  overflow: hidden;
-}
-.picker.open {
-  display: flex;
-}
-.picker-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 12px;
-  border-bottom: 1px solid #262d42;
-  font-weight: 600;
-}
-.picker-close {
-  background: transparent;
-  color: #93a0b8;
-  border: none;
-  font-size: 14px;
-  cursor: pointer;
-  padding: 2px 6px;
-}
-.picker-bar {
-  display: flex;
-  gap: 6px;
-  padding: 8px 10px;
-  border-bottom: 1px solid #262d42;
-}
-.picker-search {
-  flex: 1;
-  min-width: 0;
-  background: #0f1117;
-  color: #e8ecf4;
-  border: 1px solid #2e364d;
-  border-radius: 6px;
-  padding: 5px 8px;
-  font: inherit;
-  outline: none;
-}
-.picker-btn {
-  background: #23293a;
-  color: #e8ecf4;
-  border: 1px solid #2e364d;
-  border-radius: 6px;
-  padding: 4px 8px;
-  font: 500 11.5px/1.2 inherit;
-  cursor: pointer;
-}
-.picker-btn:hover { background: #2d354b; }
-.picker-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.picker-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 6px;
-  border-radius: 6px;
-}
-.picker-row:hover { background: rgba(255, 255, 255, 0.05); }
-.picker-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.picker-tag {
-  font: 600 10px/1 ui-monospace, SFMono-Regular, Consolas, monospace;
-  color: #f4a386;
-  background: rgba(217, 119, 87, 0.14);
-  padding: 2px 5px;
-  border-radius: 4px;
-}
-.picker-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 7px 12px;
-  border-top: 1px solid #262d42;
-  font-size: 11px;
-  color: #93a0b8;
 }
 `.trim();
 
   const EXCLUDED_EDITOR_SEL =
     '.monaco-editor, .xterm, .quick-input-widget, .find-widget, .suggest-widget, .rename-box, ' +
-    '#agy-clawd-mascot-host, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], ' +
+    '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], ' +
     '[data-radix-popper-content-wrapper], [data-floating-ui-portal], .agy-user-bubble, [data-clawd-ignore]';
 
   const POPUP_OVERLAP_SEL =
@@ -894,9 +688,8 @@
     const doc = win.document;
     if (!doc || !doc.documentElement) return null;
 
-    let prefs = { pinned: false, disabledClips: [] };
+    let prefs = { pinned: false };
     let sessionHidden = false;
-    let pickerOpen = false;
     let destroyed = false;
     const ac = typeof AbortController === 'function' ? new AbortController() : null;
     const listenOpts = (extra = {}) => (ac ? { ...extra, signal: ac.signal } : extra);
@@ -905,7 +698,6 @@
       const saved = JSON.parse(win.localStorage.getItem(PREFS_KEY) || '{}');
       if (saved && typeof saved === 'object') {
         prefs.pinned = Boolean(saved.pinned);
-        if (Array.isArray(saved.disabledClips)) prefs.disabledClips = saved.disabledClips;
       }
     } catch {}
     const savePrefs = () => {
@@ -931,7 +723,7 @@
 
     const hit = doc.createElement('div');
     hit.className = 'clawd-hit';
-    hit.title = 'Clawd — Click: jump • Double-click: pin • Right-click / Ctrl+Shift+M: menu';
+    hit.title = 'Clawd — Click: jump/cheer • Double-click: pin/unpin';
 
     const flip = doc.createElement('div');
     flip.className = 'sprite-flip';
@@ -944,63 +736,13 @@
     if (ctx) ctx.imageSmoothingEnabled = false;
     const imageData = ctx && typeof ctx.createImageData === 'function' ? ctx.createImageData(CW, CH) : null;
 
-    const svgSlot = doc.createElement('div');
-    svgSlot.className = 'clawd-svg-slot';
-
     flip.appendChild(canvas);
-    flip.appendChild(svgSlot);
     hit.appendChild(flip);
     carriage.appendChild(bubble);
     carriage.appendChild(hit);
     track.appendChild(carriage);
-    const picker = doc.createElement('div');
-    picker.className = 'picker';
-    const pickerHead = doc.createElement('div');
-    pickerHead.className = 'picker-head';
-    const pickerTitle = doc.createElement('span');
-    const pickerClose = doc.createElement('button');
-    pickerClose.className = 'picker-close';
-    pickerClose.textContent = '✕';
-    pickerHead.appendChild(pickerTitle);
-    pickerHead.appendChild(pickerClose);
-
-    const pickerBar = doc.createElement('div');
-    pickerBar.className = 'picker-bar';
-    const pickerSearch = doc.createElement('input');
-    pickerSearch.className = 'picker-search';
-    pickerSearch.type = 'search';
-    pickerSearch.placeholder = 'Tìm animation...';
-    const btnAll = doc.createElement('button');
-    btnAll.className = 'picker-btn';
-    btnAll.textContent = 'Tất cả';
-    const btnNone = doc.createElement('button');
-    btnNone.className = 'picker-btn';
-    btnNone.textContent = 'Bỏ hết';
-    pickerBar.appendChild(pickerSearch);
-    pickerBar.appendChild(btnAll);
-    pickerBar.appendChild(btnNone);
-
-    const pickerList = doc.createElement('div');
-    pickerList.className = 'picker-list';
-
-    const pickerFoot = doc.createElement('div');
-    pickerFoot.className = 'picker-foot';
-    const footHint = doc.createElement('span');
-    footHint.textContent = 'Ctrl+Shift+M • Click tên để xem thử';
-    const btnToggleHide = doc.createElement('button');
-    btnToggleHide.className = 'picker-btn';
-    btnToggleHide.textContent = 'Ẩn/Hiện';
-    pickerFoot.appendChild(footHint);
-    pickerFoot.appendChild(btnToggleHide);
-
-    picker.appendChild(pickerHead);
-    picker.appendChild(pickerBar);
-    picker.appendChild(pickerList);
-    picker.appendChild(pickerFoot);
-
     shadow.appendChild(styleEl);
     shadow.appendChild(track);
-    shadow.appendChild(picker);
     (doc.body || doc.documentElement).appendChild(host);
 
     const mediaQuery = typeof win.matchMedia === 'function'
@@ -1008,9 +750,7 @@
       : null;
 
     const spriteData = getSpriteData();
-    const svgPets = getSvgPets();
     let lastSpriteKey = '';
-    let activeSvgKey = '';
 
     function applyVisualState(s) {
       track.dataset.state = s;
@@ -1025,91 +765,9 @@
 
     const engine = createClawdEngine({
       pinned: prefs.pinned,
-      disabledClips: prefs.disabledClips,
       reducedMotion: Boolean(mediaQuery && mediaQuery.matches),
       spriteData,
-      svgPets,
       onStateChange: applyVisualState
-    });
-
-    const allAnims = listAllAnimations(spriteData, svgPets);
-    const disabledSet = new Set(prefs.disabledClips);
-    const rowItems = [];
-
-    function syncDisabledToEngine() {
-      prefs.disabledClips = [...disabledSet];
-      engine.setDisabledClips(prefs.disabledClips);
-      savePrefs();
-      const enabledCount = allAnims.length - disabledSet.size;
-      pickerTitle.textContent = `Clawd Animations (${enabledCount}/${allAnims.length})`;
-    }
-
-    function buildPickerRows() {
-      pickerList.innerHTML = '';
-      rowItems.length = 0;
-      for (const item of allAnims) {
-        const row = doc.createElement('div');
-        row.className = 'picker-row';
-        const cb = doc.createElement('input');
-        cb.type = 'checkbox';
-        cb.checked = !disabledSet.has(item.name);
-        cb.addEventListener('change', () => {
-          if (cb.checked) disabledSet.delete(item.name);
-          else disabledSet.add(item.name);
-          syncDisabledToEngine();
-        });
-        const label = doc.createElement('span');
-        label.className = 'picker-name';
-        label.textContent = item.name;
-        label.title = 'Click để chạy thử ' + item.name;
-        label.addEventListener('click', () => {
-          engine.setClip(item.name, 4000);
-          drawCurrentFrame();
-        });
-        const tag = doc.createElement('span');
-        tag.className = 'picker-tag';
-        tag.textContent = item.kind === 'svg' ? 'SVG' : 'SPR';
-        row.appendChild(cb);
-        row.appendChild(label);
-        row.appendChild(tag);
-        pickerList.appendChild(row);
-        rowItems.push({ row, cb, name: item.name });
-      }
-      syncDisabledToEngine();
-    }
-
-    function setPickerOpen(open) {
-      pickerOpen = Boolean(open);
-      picker.classList.toggle('open', pickerOpen);
-      host.style.zIndex = pickerOpen ? '2147483645' : '9990';
-      if (pickerOpen) {
-        if (!rowItems.length) buildPickerRows();
-        if (typeof pickerSearch.focus === 'function') pickerSearch.focus();
-      }
-    }
-
-    pickerSearch.addEventListener('input', () => {
-      const q = String(pickerSearch.value || '').trim().toLowerCase();
-      for (const it of rowItems) {
-        it.row.style.display = !q || it.name.toLowerCase().includes(q) ? 'flex' : 'none';
-      }
-    });
-    btnAll.addEventListener('click', () => {
-      disabledSet.clear();
-      for (const it of rowItems) it.cb.checked = true;
-      syncDisabledToEngine();
-    });
-    btnNone.addEventListener('click', () => {
-      for (const it of rowItems) {
-        disabledSet.add(it.name);
-        it.cb.checked = false;
-      }
-      syncDisabledToEngine();
-    });
-    pickerClose.addEventListener('click', () => setPickerOpen(false));
-    btnToggleHide.addEventListener('click', () => {
-      sessionHidden = !sessionHidden;
-      syncTrackPosition(false, lastTs);
     });
 
     if (mediaQuery && typeof mediaQuery.addEventListener === 'function') {
@@ -1129,12 +787,6 @@
       savePrefs();
       engine.onClick();
       applyVisualState(engine.getState());
-    });
-
-    hit.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      setPickerOpen(!pickerOpen);
     });
 
     let currentBox = null;
@@ -1240,20 +892,6 @@
     };
 
     doc.addEventListener('input', onEditorInput, listenOpts({ capture: true }));
-    win.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && String(e.key || '').toLowerCase() === 'm') {
-        e.preventDefault();
-        e.stopPropagation();
-        setPickerOpen(!pickerOpen);
-        return;
-      }
-      if (pickerOpen && e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setPickerOpen(false);
-        return;
-      }
-    }, listenOpts({ capture: true }));
     doc.addEventListener('keydown', (e) => {
       if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
       onEditorInput(e);
@@ -1273,24 +911,8 @@
     let lastTs = 0;
 
     function drawCurrentFrame() {
-      const resolved = engine.getResolvedClip();
-      if (resolved.kind === 'svg') {
-        if (activeSvgKey !== resolved.key) {
-          activeSvgKey = resolved.key;
-          lastSpriteKey = '';
-          canvas.style.display = 'none';
-          svgSlot.style.display = 'block';
-          svgSlot.innerHTML = svgPets[resolved.key] || '';
-        }
-        return;
-      }
-      if (activeSvgKey) {
-        activeSvgKey = '';
-        svgSlot.style.display = 'none';
-        svgSlot.innerHTML = '';
-        canvas.style.display = 'block';
-      }
       if (!ctx || !imageData) return;
+      const resolved = engine.getResolvedClip();
       const idx = engine.getCurrentFrameIndex();
       const key = `${resolved.sp}@${idx}`;
       if (key === lastSpriteKey) return;
@@ -1348,7 +970,6 @@
     return {
       engine,
       host,
-      togglePicker: () => setPickerOpen(!pickerOpen),
       syncTrackPosition: () => syncTrackPosition(false, lastTs),
       setHidden(v) {
         sessionHidden = Boolean(v);
@@ -1376,8 +997,6 @@
     GAITS,
     FLOURISH,
     CHEER,
-    buildPools,
-    listAllAnimations,
     clampX,
     decodeSprite,
     resolveClip,
