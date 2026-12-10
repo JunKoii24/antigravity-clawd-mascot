@@ -131,3 +131,119 @@ test('buildClawdSvg includes terracotta Clawd pixel artwork and status bubbles',
   assert.ok(svg.includes('clawd-leg'));
   assert.ok(svg.includes('clawd-eye'));
 });
+
+// --- Task 2: ASAR Patcher & CLI Tests ---
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+
+const {
+  inspect,
+  repack,
+  packedText,
+  MARKER
+} = require('../manage-clawd.cjs');
+
+function sha256(buf) {
+  return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+function makeSyntheticAsar(filesMap) {
+  const tree = { files: {} };
+  const chunks = [];
+  let offset = 0;
+
+  for (const [relPath, text] of Object.entries(filesMap)) {
+    const parts = relPath.split('/');
+    let cur = tree;
+    for (let i = 0; i < parts.length - 1; i++) {
+      cur.files[parts[i]] = cur.files[parts[i]] || { files: {} };
+      cur = cur.files[parts[i]];
+    }
+    const buf = Buffer.from(text, 'utf8');
+    cur.files[parts[parts.length - 1]] = {
+      size: buf.length,
+      offset: String(offset),
+      integrity: {
+        algorithm: 'SHA256',
+        hash: sha256(buf),
+        blockSize: 4194304,
+        blocks: [sha256(buf)]
+      }
+    };
+    offset += buf.length;
+    chunks.push(buf);
+  }
+
+  const json = Buffer.from(JSON.stringify(tree), 'utf8');
+  const padded = Math.ceil((4 + json.length) / 4) * 4;
+  const head = Buffer.alloc(4 + padded);
+  head.writeUInt32LE(padded, 0);
+  head.writeUInt32LE(json.length, 4);
+  json.copy(head, 8);
+  const size = Buffer.alloc(8);
+  size.writeUInt32LE(4, 0);
+  size.writeUInt32LE(head.length, 4);
+  return Buffer.concat([size, head, ...chunks]);
+}
+
+test('inspect and repack validate synthetic app.asar and reject broken JS', () => {
+  const clean = makeSyntheticAsar({
+    'package.json': JSON.stringify({ productName: 'Antigravity', version: '2.36.0', main: 'dist/main.js' }),
+    'dist/main.js': '"use strict";\nmodule.exports = {};\n',
+    'dist/preload.js': '"use strict";\nconst electron_1 = require("electron");\n'
+  });
+
+  const script = fs.readFileSync(path.join(__dirname, '..', 'clawd-mascot.js'), 'utf8');
+  const rep = inspect(clean, script, os.tmpdir());
+  assert.deepEqual(rep.errors, []);
+
+  const bad = inspect(clean, 'function broken( {', os.tmpdir());
+  assert.ok(bad.errors.some((e) => e.includes('would not compile')));
+
+  const patched = repack(clean, script);
+  const preload = packedText(patched, 'dist/preload.js');
+  assert.ok(preload.includes(MARKER));
+  assert.ok(preload.includes('__agyClawdInstalled'));
+});
+
+test('CLI install -> status -> verify -> restore round-trips byte-identically and coexists with ascii-wallpapers', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clawd-asar-test-'));
+  try {
+    const resDir = path.join(tmpDir, 'resources');
+    fs.mkdirSync(resDir, { recursive: true });
+    const asarPath = path.join(resDir, 'app.asar');
+
+    const withWallpapers = makeSyntheticAsar({
+      'package.json': JSON.stringify({ productName: 'Antigravity', version: '2.36.0', main: 'dist/main.js' }),
+      'dist/main.js': '"use strict";\n',
+      'dist/preload.js': '"use strict";\nconst electron_1 = require("electron");\n// BEGIN LOCAL ASCII WALLPAPERS\nwindow.__agyAsciiInstalled = true;\n'
+    });
+    fs.writeFileSync(asarPath, withWallpapers);
+
+    const cli = path.join(__dirname, '..', 'manage-clawd.cjs');
+    const outInstall = execFileSync(process.execPath, [cli, 'install', asarPath], { encoding: 'utf8' });
+    assert.match(outInstall, /Installed Clawd mascot/i);
+
+    const outStatus = execFileSync(process.execPath, [cli, 'status', asarPath], { encoding: 'utf8' });
+    assert.match(outStatus, /installed/i);
+
+    const outVerify = execFileSync(process.execPath, [cli, 'verify', asarPath], { encoding: 'utf8' });
+    assert.match(outVerify, /verified/i);
+
+    const patchedBytes = fs.readFileSync(asarPath);
+    assert.notEqual(sha256(patchedBytes), sha256(withWallpapers));
+    assert.ok(packedText(patchedBytes, 'dist/preload.js').includes('// BEGIN LOCAL ASCII WALLPAPERS'));
+    assert.ok(packedText(patchedBytes, 'dist/preload.js').includes(MARKER));
+
+    const outRestore = execFileSync(process.execPath, [cli, 'restore', asarPath], { encoding: 'utf8' });
+    assert.match(outRestore, /restored/i);
+
+    const restoredBytes = fs.readFileSync(asarPath);
+    assert.equal(sha256(restoredBytes), sha256(withWallpapers));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
