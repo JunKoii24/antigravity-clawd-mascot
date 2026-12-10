@@ -91,12 +91,19 @@
     return out;
   }
 
+  const SVG_ANIMATIONS = {
+    sleeping: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -20 40 40" width="500" height="500"><defs><style>.breathe{transform-origin:7.5px 15px;animation:breathe-squash 4.5s infinite ease-in-out}.shadow-breathe{transform-origin:7.5px 15.5px;animation:shadow-pulse 4.5s infinite ease-in-out}.z-particle{opacity:0}.z1{animation:float-1 6s infinite ease-in-out;animation-delay:0s}.z2{animation:float-2 6s infinite ease-in-out;animation-delay:2s}.z3{animation:float-3 6s infinite ease-in-out;animation-delay:4s}@keyframes breathe-squash{0%,80%,100%{transform:scale(1,1)}30%,40%{transform:scale(1.02,1.25)}}@keyframes shadow-pulse{0%,80%,100%{transform:scaleX(1);opacity:.4}30%,40%{transform:scaleX(1.05);opacity:.5}}@keyframes float-1{0%{transform:translate(5px,8px) scale(.4);opacity:0}10%{opacity:1}30%{transform:translate(9px,4px) scale(.6)}50%{transform:translate(4px,0) scale(.8)}70%{transform:translate(8px,-4px) scale(1)}90%{opacity:.8}100%{transform:translate(6px,-8px) scale(1.1);opacity:0}}@keyframes float-2{0%{transform:translate(8px,9px) scale(.3);opacity:0}10%{opacity:1}30%{transform:translate(5px,5px) scale(.5)}50%{transform:translate(9px,1px) scale(.7)}70%{transform:translate(6px,-3px) scale(.9)}90%{opacity:.8}100%{transform:translate(8px,-7px) scale(1);opacity:0}}@keyframes float-3{0%{transform:translate(6px,7px) scale(.5);opacity:0}10%{opacity:1}30%{transform:translate(9px,3px) scale(.7)}50%{transform:translate(4px,-1px) scale(.9)}70%{transform:translate(8px,-5px) scale(1.1)}90%{opacity:.8}100%{transform:translate(5px,-9px) scale(1.2);opacity:0}}</style><g id="pixel-z"><rect x="0" y="0" width="4" height="1"/><rect x="2" y="1" width="1" height="1"/><rect x="1" y="2" width="1" height="1"/><rect x="0" y="3" width="4" height="1"/></g><g id="pixel-z-small"><rect x="0" y="0" width="3" height="1"/><rect x="1" y="1" width="1" height="1"/><rect x="0" y="2" width="3" height="1"/></g></defs><rect id="ground-shadow" class="shadow-breathe" x="-1" y="15" width="17" height="1" fill="#000"/><g class="zzz-particles"><use href="#pixel-z" class="z-particle z1" fill="#90A4AE"/><use href="#pixel-z-small" class="z-particle z2" fill="#B0BEC5"/><use href="#pixel-z" class="z-particle z3" fill="#CFD8DC"/></g><g class="breathe"><g fill="#DE886D"><rect x="3" y="9" width="1" height="1"/><rect x="5" y="9" width="1" height="1"/><rect x="9" y="9" width="1" height="1"/><rect x="11" y="9" width="1" height="1"/></g><g fill="#DE886D"><rect x="1" y="10" width="13" height="5"/><rect x="-1" y="13" width="2" height="2"/><rect x="14" y="13" width="2" height="2"/></g><g fill="#000"><rect x="3.5" y="12.5" width="2" height=".4"/><rect x="9.5" y="12.5" width="2" height=".4"/></g></g></svg>'
+  };
+
   function resolveClip(clipName, spriteData = getSpriteData()) {
     if (clipName === 'stand') {
-      return { sp: 'Swaying', start: 0, end: 0, fps: 1, loop: true };
+      return { kind: 'canvas', sp: 'Swaying', start: 0, end: 0, fps: 1, loop: true };
     }
-    if (clipName === 'laptop') return { sp: 'Laptop', start: 2, end: 33, fps: 12, loop: true };
-    if (clipName === 'desktop') return { sp: 'Desktop', start: 2, end: 75, fps: 12, loop: true };
+    if (SVG_ANIMATIONS[clipName]) {
+      return { kind: 'svg', key: clipName, sp: clipName, start: 0, end: 0, fps: 12, loop: true };
+    }
+    if (clipName === 'laptop') return { kind: 'canvas', sp: 'Laptop', start: 2, end: 33, fps: 12, loop: true };
+    if (clipName === 'desktop') return { kind: 'canvas', sp: 'Desktop', start: 2, end: 75, fps: 12, loop: true };
     const CLIPS = spriteData.CLIPS || {};
     const c = CLIPS[clipName];
     if (c) {
@@ -361,7 +368,7 @@
       if (t - lastActivityAt >= SLEEP_AFTER_MS) {
         if (state !== 'sleep') {
           setState('sleep');
-          setClip('Meditating', 0);
+          setClip('sleeping', 0);
         }
         x = clampX(x, composerWidth, MASCOT_W);
         return state;
@@ -424,6 +431,12 @@
     return {
       getState: () => state,
       getClip: () => clipName,
+      setClip: (name, durMs = 3600) => {
+        targetX = null;
+        transientUntil = 0;
+        if (activeAgents === 0) setState('idle');
+        setClip(name, now() + durMs);
+      },
       getResolvedClip: () => clip,
       getCurrentFrameIndex,
       getPos: () => ({ x, dir, pinned }),
@@ -560,6 +573,21 @@
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
+.clawd-svg-slot {
+  display: none;
+  position: absolute;
+  left: -4px;
+  bottom: -6px;
+  width: 64px;
+  height: 64px;
+  pointer-events: none;
+}
+.clawd-svg-slot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
 .bubble {
   position: absolute;
   bottom: ${MASCOT_H - 6}px;
@@ -582,7 +610,8 @@
   transform: translate3d(-50%, 0, 0) scale(1);
 }
 @media (prefers-reduced-motion: reduce) {
-  .track, .clawd-hit, .sprite-flip, .bubble {
+  .track, .clawd-hit, .sprite-flip, .bubble, .clawd-svg-slot * {
+    animation: none !important;
     transition: none !important;
   }
 }
@@ -676,9 +705,9 @@
     return false;
   }
 
-  function bubbleTextFor(state, pinned) {
+  function bubbleTextFor(state, pinned, clipName) {
     if (state === 'thinking') return '•••';
-    if (state === 'sleep') return 'zZz';
+    if (state === 'sleep') return clipName === 'sleeping' ? '' : 'zZz';
     if (state === 'done') return '✦ done';
     if (state === 'happy' && pinned) return '📌';
     return '';
@@ -736,7 +765,11 @@
     if (ctx) ctx.imageSmoothingEnabled = false;
     const imageData = ctx && typeof ctx.createImageData === 'function' ? ctx.createImageData(CW, CH) : null;
 
+    const svgSlot = doc.createElement('div');
+    svgSlot.className = 'clawd-svg-slot';
+
     flip.appendChild(canvas);
+    flip.appendChild(svgSlot);
     hit.appendChild(flip);
     carriage.appendChild(bubble);
     carriage.appendChild(hit);
@@ -751,10 +784,11 @@
 
     const spriteData = getSpriteData();
     let lastSpriteKey = '';
+    let activeSvgKey = '';
 
     function applyVisualState(s) {
       track.dataset.state = s;
-      const text = bubbleTextFor(s, engine.getPos().pinned);
+      const text = bubbleTextFor(s, engine.getPos().pinned, engine.getClip());
       if (text) {
         bubble.textContent = text;
         bubble.classList.add('show');
@@ -911,8 +945,24 @@
     let lastTs = 0;
 
     function drawCurrentFrame() {
-      if (!ctx || !imageData) return;
       const resolved = engine.getResolvedClip();
+      if (resolved.kind === 'svg') {
+        if (activeSvgKey !== resolved.key) {
+          activeSvgKey = resolved.key;
+          lastSpriteKey = '';
+          canvas.style.display = 'none';
+          svgSlot.style.display = 'block';
+          svgSlot.innerHTML = SVG_ANIMATIONS[resolved.key] || '';
+        }
+        return;
+      }
+      if (activeSvgKey) {
+        activeSvgKey = '';
+        svgSlot.style.display = 'none';
+        svgSlot.innerHTML = '';
+        canvas.style.display = 'block';
+      }
+      if (!ctx || !imageData) return;
       const idx = engine.getCurrentFrameIndex();
       const key = `${resolved.sp}@${idx}`;
       if (key === lastSpriteKey) return;
@@ -994,6 +1044,7 @@
     MASCOT_W,
     MASCOT_H,
     STYLES,
+    SVG_ANIMATIONS,
     GAITS,
     FLOURISH,
     CHEER,

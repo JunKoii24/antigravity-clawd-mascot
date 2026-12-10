@@ -467,3 +467,20 @@ test('Important #5: manage-clawd handles another mod patching app.asar after Cla
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('clawd-sleeping.svg is embedded and used when Clawd enters sleep state', () => {
+  const { SVG_ANIMATIONS } = require('../clawd-mascot.js');
+  assert.ok(SVG_ANIMATIONS && typeof SVG_ANIMATIONS.sleeping === 'string');
+  assert.ok(SVG_ANIMATIONS.sleeping.includes('breathe-squash'));
+
+  const resolved = resolveClip('sleeping');
+  assert.equal(resolved.kind, 'svg');
+  assert.equal(resolved.key, 'sleeping');
+
+  let clock = 0;
+  const engine = createClawdEngine({ now: () => clock, random: () => 0.9 });
+  clock = 46000;
+  engine.step(16, 400);
+  assert.equal(engine.getState(), 'sleep');
+  assert.equal(engine.getClip(), 'sleeping');
+});

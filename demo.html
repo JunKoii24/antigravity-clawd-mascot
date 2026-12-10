@@ -137,6 +137,7 @@
       <button id="btn-done">✔ Mô phỏng AI Done</button>
       <button id="btn-walk">🐾 Đi tuần (Walk / Crab / Run)</button>
       <button id="btn-flourish">🎲 Hoạt ảnh ngẫu nhiên</button>
+      <button id="btn-sleep">😴 Ngủ (Sleeping)</button>
       <button id="btn-happy">✦ Nhảy vui (Click)</button>
     </div>
 
@@ -169,6 +170,7 @@
       });
       document.getElementById('btn-walk').addEventListener('click', () => inst.engine.setWalkForTest(1));
       document.getElementById('btn-flourish').addEventListener('click', () => inst.engine.triggerFlourish());
+      document.getElementById('btn-sleep').addEventListener('click', () => inst.engine.setClip('sleeping', 6000));
       document.getElementById('btn-happy').addEventListener('click', () => inst.engine.onClick());
     });
   </script>
