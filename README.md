@@ -1,61 +1,128 @@
-# Antigravity Clawd Mascot
+# Antigravity Clawd Mascot — Clawd lives on your Antigravity chat bar
 
-Mascot pixel-art **Clawd** chính chủ (dùng bộ sprite & clip `clawd-quest` từ [claude-pet](https://github.com/yuyongyan29-dev/claude-pet)) chạy dọc viền trên thanh nhập liệu khung chat của **Antigravity IDE**, có 25 bộ animation + hoạt ảnh ngẫu nhiên xảy ra tự nhiên theo trạng thái hội thoại.
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="https://github.com/JunKoii24/antigravity-clawd-mascot"><strong>⭐ Star this repo</strong></a> ·
+  <a href="#moves--animations">Moves</a> ·
+  <a href="#controls">Controls</a>
+</p>
 
-## Tính năng & Trạng thái Animation
+**Clawd** is a pixel-art companion that strolls along the top border of your **Antigravity IDE** chat composer bar and reacts in real time to what you and the AI agent are doing: glancing down while you type, working on a laptop or thinking while the agent runs, celebrating with confetti when a task finishes, wandering with random gaits and flourishes when idle, and meditating to sleep when left alone.
 
-| Trạng thái | Kích hoạt khi | Hoạt ảnh & Chuyển động |
-| :--- | :--- | :--- |
-| `idle` / `walk` | Đang chờ ở khung chat | Luân phiên đứng (`stand`), đi dạo ngẫu nhiên theo 3 dáng (`walk`, `crabRun`, `run`) và các hoạt ảnh ngẫu nhiên (`wave`, `lookAround`, `hula`, `danceOnce`, `breakOnce`, `confettiCine`, `sparkCine`, `lightbulb`, `point`, `Dizzy`, `facepalm`, ...) |
-| `typing` | Bạn gõ phím trong khung chat | Liếc mắt tập trung (`LookingAroundEyesOnly`) |
-| `thinking` | AI Agent đang xử lý (`agent:update-active-count > 0`) | Ngồi làm việc (`laptop`, `desktop`, `thinking`) xen kẽ đi lại suy nghĩ |
-| `done` | AI Agent vừa hoàn tất câu trả lời (`>0 → 0`) | Tung hoa / nhảy ăn mừng ngẫu nhiên (`confettiCine`, `sparkCine`, `danceOnce`, `Jumping`, ...) kèm `✦ done` |
-| `sleep` | Không tương tác sau 45 giây | Thiền / ngủ nhịp 4fps (`Meditating`) kèm `zZz` |
-| `happy` | Click chuột trái vào Clawd | Phản ứng vui ngẫu nhiên (Double-click để ghim/bỏ ghim vị trí) |
+> **Like Clawd? [Give Antigravity Clawd Mascot a star ⭐](https://github.com/JunKoii24/antigravity-clawd-mascot)** — click **Star** at the top right of this repository.
 
-- **Cô lập tuyệt đối**: Dùng `Shadow DOM` + `position: fixed` bám `getBoundingClientRect()` của thanh chat (không bị `overflow: hidden` cắt mất mascot và không cản click vào UI nhờ `pointer-events: none`).
-- **Hiệu năng mượt**: Chỉ animate `transform` và `opacity` trên GPU compositor, tự tạm dừng `requestAnimationFrame` khi cửa sổ ẩn, hỗ trợ `prefers-reduced-motion`.
-- **Tương thích song song**: Chạy chung an toàn với `antigravity-ascii-wallpapers` (chain-safe `ipcRenderer.invoke`, backup & marker độc lập).
+## Requirements
 
-## Xem thử ngay không cần đóng Antigravity
+- **Antigravity IDE** on **Windows** or **Linux** (unsigned Electron `app.asar` build; signed macOS `.app` bundles are safely refused).
+- **Node.js 18+** (`node --version`).
+- Zero external npm dependencies.
 
-Mở trực tiếp file `demo.html` trong trình duyệt để test toàn bộ chuyển động và trạng thái của Clawd.
+## Install
 
-## Cài đặt vào Antigravity
-
-> **Lưu ý:** Hãy đóng hoàn toàn Antigravity (bao gồm icon dưới khay hệ thống / system tray) trước khi chạy `install` hoặc `uninstall`.
+> **Important:** Close Antigravity completely (including the system tray icon) before running `install`, `update`, or `uninstall`.
 
 ### Windows (PowerShell)
 
 ```powershell
-# Kiểm tra trạng thái & tính tương thích (chạy được ngay cả khi đang mở Antigravity)
-.\install.ps1 -Action status
-.\install.ps1 -Action verify
-
-# Cài đặt (cần đóng Antigravity trước)
+git clone https://github.com/JunKoii24/antigravity-clawd-mascot.git
+cd antigravity-clawd-mascot
 .\install.ps1 -Action install
+```
 
-# Gỡ cài đặt / khôi phục nguyên bản
+### Linux (Bash)
+
+```bash
+git clone https://github.com/JunKoii24/antigravity-clawd-mascot.git
+cd antigravity-clawd-mascot
+chmod +x install.sh
+./install.sh install
+```
+
+**Update** (pull latest & re-run `install` — upgrades in-place while keeping your original clean backup):
+
+```powershell
+git pull
+.\install.ps1 -Action install
+```
+
+**Uninstall** (restores original `app.asar` byte-for-byte, or removes only the Clawd block if other mods were installed):
+
+```powershell
 .\install.ps1 -Action uninstall
 ```
 
-### Linux / Node CLI trực tiếp
+**Check status / dry-run verify** (safe to run even while Antigravity is open):
 
-```bash
-node manage-clawd.cjs status
-node manage-clawd.cjs verify
-node manage-clawd.cjs install
-node manage-clawd.cjs uninstall
+```powershell
+.\install.ps1 -Action status
+.\install.ps1 -Action verify
 ```
 
-Nếu cài đặt Antigravity ở thư mục tùy chỉnh, truyền đường dẫn thư mục hoặc file `app.asar`:
+<details>
+<summary>Custom Antigravity installation path</summary>
 
 ```powershell
 node manage-clawd.cjs install "C:\Path\To\Antigravity\resources\app.asar"
 ```
 
-## Chạy Unit Tests
+</details>
+
+## Moves & Animations
+
+Uses the official **25 pixel sprites & 26 animation clips** from `clawd-quest` / `claude-pet`, rendered pixel-perfect on `<canvas width="48" height="40">` (`image-rendering: pixelated`):
+
+| Mood / Trigger | Animations & Random Behaviors |
+| --- | --- |
+| **Idle & Random Wander** | Alternates between `stand`, random gaits (`walk`, `crabRun`, `run`), and weighted random flourishes (`wave`, `lookAround`, `LookingAroundEyesOnly`, `turning`, `point`, `sway`, `danceOnce`, `excitedPick`, `hula`, `startHop`, `Jumping`, `breakOnce`, `thinking`, `lightbulb`, `meditate`, `danceCine`, `confettiCine`, `sparkCine`, `facepalm`, `Dizzy`, `breakCine`) with recent-clip anti-repeat history |
+| **Typing** | `LookingAroundEyesOnly` when typing in the chat composer (decays back to `idle` after `1.2s`) |
+| **Agent Thinking** | Triggered via `agent:update-active-count > 0` — alternates between desk work (`laptop`, `desktop`, `thinking`) and pacing / work beats (`•••` bubble) |
+| **Task Done** | Triggered when `activeCount` drops `> 0 → 0` — random celebration (`confettiCine`, `sparkCine`, `danceOnce`, `Jumping`, `hula`, `breakOnce`, ...) with `✦ done` bubble |
+| **Sleep** | After `45s` of inactivity — `Meditating` at `4 fps` with `zZz` bubble |
+| **Click Reaction** | Random cheer jump/dance on click |
+
+## Features
+
+- **Pixel-perfect official Clawd**: Exact `clawd-quest` base + delta-decoded sprites, crisp at any DPI.
+- **State-reactive & alive**: Reacts to typing, running AI agents, task completion, inactivity, and clicks, plus spontaneous random animations while idle.
+- **Non-intrusive overlay**: Isolated inside a `Shadow DOM` `position: fixed` track following `.surface-composer` via `ResizeObserver` + `MutationObserver`. `pointer-events: none` on the track ensures chat buttons and inputs are never blocked; automatically hides when dropdown menus (`@`, `/`, model picker, dialogs) overlap.
+- **Compositor-friendly**: Pauses `requestAnimationFrame` automatically when `document.hidden` is true, and respects `prefers-reduced-motion`.
+- **Safe `app.asar` patcher**: Verifies `vm.Script` compilation, checks Electron ASAR integrity fuses, computes full SHA-256 block hashes, and rolls back automatically on error.
+- **Multi-mod friendly**: Chain-wraps `ipcRenderer.invoke` and uses independent markers (`// BEGIN LOCAL CLAWD MASCOT`), so it coexists cleanly with `antigravity-ascii-wallpapers`.
+
+## Controls
+
+| Action | What it does |
+| --- | --- |
+| **Click Clawd** | Plays a random cheer / jump animation |
+| **Double-click Clawd** | Pins / unpins Clawd in place (saved in `localStorage`) |
+
+## Try Without Closing Antigravity
+
+Open [`demo.html`](demo.html) directly in any browser to test typing, agent states, and random flourishes interactively.
+
+## Compatibility and Development
+
+Run the test suite (covers state machine, sprite decoding, random clips, DOM exclusion/throttling, IPC chaining, and synthetic `app.asar` install/verify/restore/coexistence):
 
 ```bash
 node --test test/clawd.test.cjs
 ```
+
+## Repository Layout
+
+```text
+clawd-sprites.js    Official clawd-quest pixel sprite data & clips (25 sprites, 26 clips)
+clawd-mascot.js     Canvas renderer, state machine, random clip scheduler & DOM tracker
+manage-clawd.cjs    Zero-dependency app.asar patcher CLI (install/verify/status/restore)
+install.ps1         Windows PowerShell installer wrapper
+install.sh          Linux Bash installer wrapper
+demo.html           Interactive browser preview
+test/clawd.test.cjs Node.js unit & ASAR integration tests
+NOTICE              Artwork attribution notice
+```
+
+## License & Credits
+
+- Code in this repository (`manage-clawd.cjs`, `clawd-mascot.js`, installers, and tests) is open source.
+- The **Clawd** character, sprites, and animations in `clawd-sprites.js` belong to **Anthropic** (`clawd-quest` sprites), referenced via [yuyongyan29-dev/claude-pet](https://github.com/yuyongyan29-dev/claude-pet) (see [NOTICE](NOTICE)).
+- This is an unofficial fan project, not affiliated with or endorsed by Anthropic or Google.
