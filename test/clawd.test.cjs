@@ -468,10 +468,16 @@ test('Important #5: manage-clawd handles another mod patching app.asar after Cla
   }
 });
 
-test('clawd-svg-pets.js provides 32 animated SVGs from clawd-pet.vercel.app and typing uses working-typing', () => {
+test('clawd-svg-pets.js provides all 147 animated SVGs from clawd-pet.vercel.app and typing uses working-typing', () => {
   const { SVG_PETS } = require('../clawd-svg-pets.js');
-  assert.equal(Object.keys(SVG_PETS).length, 32);
+  const { buildPools } = require('../clawd-mascot.js');
+  assert.equal(Object.keys(SVG_PETS).length, 147);
   assert.ok(SVG_PETS['working-typing'].includes('<svg'));
+  assert.ok(SVG_PETS['404'].includes('<svg'));
+
+  const pools = buildPools(SVG_PETS);
+  assert.ok(pools.workDesk.some(([k]) => k === 'working-reviewing'));
+  assert.ok(pools.flourish.some(([k]) => k === 'halloween'));
 
   const resolved = resolveClip('working-typing');
   assert.equal(resolved.kind, 'svg');

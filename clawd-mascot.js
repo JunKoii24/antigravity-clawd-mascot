@@ -19,31 +19,41 @@
   const GAITS = [['walk', 6], ['crabRun', 2], ['run', 2]];
   const GAIT_SPEED = { walk: 48, crabRun: 58, run: 128 };
 
-  const FLOURISH = [
+  const BASE_FLOURISH = [
     ['sway', 3], ['lookAround', 3], ['LookingAroundEyesOnly', 2], ['turning', 3], ['point', 3], ['wave', 3],
     ['danceOnce', 3], ['excitedPick', 2], ['hula', 2], ['startHop', 2], ['Jumping', 2], ['breakOnce', 2],
     ['thinking', 1], ['lightbulb', 1], ['meditate', 1], ['danceCine', 1], ['confettiCine', 1], ['sparkCine', 1],
-    ['facepalm', 1], ['Dizzy', 1], ['breakCine', 1],
-    ['coffee', 2], ['coding', 2], ['gaming', 2], ['music', 2], ['dj', 1], ['ninja', 1],
-    ['pirate', 1], ['astronaut', 1], ['magic', 1], ['king', 1], ['superhero', 1],
-    ['skateboard', 2], ['surfing', 1], ['rocket', 1], ['love', 2], ['cool', 2],
-    ['mindblown', 1], ['yawning', 2]
+    ['facepalm', 1], ['Dizzy', 1], ['breakCine', 1]
   ];
 
-  const WORK_DESK = [
-    ['laptop', 4], ['desktop', 3], ['thinking', 2], ['coding', 3],
-    ['working-debugger', 2], ['working-building', 2], ['working-testing', 2],
-    ['working-deploying', 1], ['working-wizard', 1], ['working-juggling', 1],
-    ['working-rubber-duck', 2], ['working-firefighting', 1], ['working-tool-calling', 2]
-  ];
+  const BASE_WORK_DESK = [['laptop', 4], ['desktop', 3], ['thinking', 2]];
   const WORK_BEATS = [
     ['lookAround', 2], ['LookingAroundEyesOnly', 2], ['point', 2], ['thinking', 2], ['turning', 2],
     ['lightbulb', 1], ['excitedPick', 1], ['sway', 1], ['startHop', 1], ['wave', 1], ['coffee', 1]
   ];
-  const CHEER = [
+  const BASE_CHEER = [
     'danceOnce', 'startHop', 'excitedPick', 'wave', 'Jumping', 'hula', 'breakOnce',
-    'confettiCine', 'sparkCine', 'celebrating', 'clapping', 'trophy'
+    'confettiCine', 'sparkCine', 'celebrating', 'clapping', 'trophy', 'happy', 'star'
   ];
+
+  const HTTP_OR_ALERT_RE = /^(?:\d{3}|error|disconnected|battery-low|hallucinating|sick|scared|crying|angry)$/;
+
+  function buildPools(svgPets) {
+    const flourish = [...BASE_FLOURISH];
+    const workDesk = [...BASE_WORK_DESK];
+    const keys = Object.keys(svgPets || {});
+    for (const k of keys) {
+      if (k.startsWith('working-') || k === 'coding' || k === 'loading' || k === 'security') {
+        workDesk.push([k, k === 'working-typing' ? 1 : 2]);
+      } else if (!HTTP_OR_ALERT_RE.test(k) && k !== 'sleeping') {
+        flourish.push([k, 1]);
+      }
+    }
+    return { flourish, workDesk, cheer: BASE_CHEER };
+  }
+
+  const FLOURISH = BASE_FLOURISH;
+  const CHEER = BASE_CHEER;
 
   function getSpriteData() {
     if (typeof globalThis !== 'undefined' && globalThis.__agyClawdSprites) {
@@ -174,6 +184,7 @@
     const onClipChange = typeof opts.onClipChange === 'function' ? opts.onClipChange : null;
     const spriteData = opts.spriteData || getSpriteData();
     const svgPets = opts.svgPets || getSvgPets();
+    const pools = buildPools(svgPets);
 
     let state = 'idle';
     let clipName = 'stand';
@@ -224,7 +235,7 @@
     }
 
     function startRandomFlourish(t) {
-      const picked = pickWeighted(FLOURISH, rand, recentClips);
+      const picked = pickWeighted(pools.flourish, rand, recentClips);
       const resolved = resolveClip(picked, spriteData, svgPets);
       const dur = resolved.loop ? Math.min(3600, clipDurationMs(resolved) * 2) : clipDurationMs(resolved);
       setClip(picked, t + dur);
@@ -283,7 +294,7 @@
         targetX = null;
         setState('thinking');
         if (prev === 0) {
-          const desk = pickWeighted(WORK_DESK, rand);
+          const desk = pickWeighted(pools.workDesk, rand);
           setClip(desk, t + 4500 + Math.floor(rand() * 3500));
         }
       } else if (prev > 0 && n === 0) {
@@ -354,7 +365,7 @@
           if (Math.abs(targetX - x) <= stepPx) {
             x = targetX;
             targetX = null;
-            const beat = rand() < 0.65 ? pickWeighted(WORK_DESK, rand) : pickWeighted(WORK_BEATS, rand, recentClips);
+            const beat = rand() < 0.65 ? pickWeighted(pools.workDesk, rand) : pickWeighted(WORK_BEATS, rand, recentClips);
             setClip(beat, t + 3200 + Math.floor(rand() * 3500));
           } else {
             x += Math.sign(targetX - x) * stepPx;
@@ -366,7 +377,7 @@
             targetX = dest;
             setClip('walk', t + 4000);
           } else {
-            const beat = rand() < 0.6 ? pickWeighted(WORK_DESK, rand) : pickWeighted(WORK_BEATS, rand, recentClips);
+            const beat = rand() < 0.6 ? pickWeighted(pools.workDesk, rand) : pickWeighted(WORK_BEATS, rand, recentClips);
             setClip(beat, t + 2800 + Math.floor(rand() * 3200));
           }
         }
@@ -1064,6 +1075,7 @@
     GAITS,
     FLOURISH,
     CHEER,
+    buildPools,
     clampX,
     decodeSprite,
     resolveClip,

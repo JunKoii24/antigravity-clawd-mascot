@@ -80,14 +80,14 @@ node manage-clawd.cjs install "C:\Path\To\Antigravity\resources\app.asar"
 | <img src="docs/confetti.gif" width="144" alt="confetti"> | <img src="docs/meditate.gif" width="144" alt="meditate"> | <img src="docs/dizzy.gif" width="144" alt="dizzy"> | <img src="docs/crab.gif" width="144" alt="crab walk"> |
 | confetti / done | meditate / sleep | dizzy | crab walk |
 
-Uses **25 official `clawd-quest` pixel sprites (26 clips)** from [yuyongyan29-dev/claude-pet](https://github.com/yuyongyan29-dev/claude-pet) **plus 32 animated SVGs** from [abderrahimghazali/clawd-pet](https://clawd-pet.vercel.app/) (58 total animations):
+Uses **25 official `clawd-quest` pixel sprites (26 clips)** from [yuyongyan29-dev/claude-pet](https://github.com/yuyongyan29-dev/claude-pet) **plus all 147 animated SVGs** from [abderrahimghazali/clawd-pet](https://clawd-pet.vercel.app/) (**173 total animations**):
 
 | Mood / Trigger | Animations & Random Behaviors |
 | --- | --- |
-| **Idle & Random Wander** | Alternates between `stand`, random gaits (`walk`, `crabRun`, `run`), and 39 weighted random flourishes (`wave`, `lookAround`, `LookingAroundEyesOnly`, `turning`, `point`, `sway`, `danceOnce`, `excitedPick`, `hula`, `startHop`, `Jumping`, `breakOnce`, `coffee`, `coding`, `gaming`, `music`, `dj`, `ninja`, `pirate`, `astronaut`, `magic`, `king`, `superhero`, `skateboard`, `surfing`, `rocket`, `love`, `cool`, `mindblown`, `yawning`, `confettiCine`, `sparkCine`, `facepalm`, `Dizzy`, ...) with recent-clip anti-repeat history |
+| **Idle & Random Wander** | Alternates between `stand`, random gaits (`walk`, `crabRun`, `run`), and weighted random flourishes across all `clawd-quest` + `clawd-pet.vercel.app` emotions, activities, and seasonal SVGs (`coffee`, `coding`, `gaming`, `music`, `dj`, `ninja`, `pirate`, `astronaut`, `magic`, `king`, `superhero`, `skateboard`, `surfing`, `rocket`, `love`, `cool`, `mindblown`, `yawning`, `halloween`, `christmas`, `confettiCine`, `sparkCine`, ...) with recent-clip anti-repeat history |
 | **Typing** | `working-typing` (furious laptop typing with floating data bits) when typing in the chat composer (decays back to `idle` after `1.2s`) |
-| **Agent Thinking** | Triggered via `agent:update-active-count > 0` — alternates between desk work (`laptop`, `desktop`, `thinking`, `coding`, `working-debugger`, `working-building`, `working-testing`, `working-deploying`, `working-wizard`, `working-juggling`, `working-rubber-duck`, `working-firefighting`, `working-tool-calling`) and pacing / work beats (`•••` bubble) |
-| **Task Done** | Triggered when `activeCount` drops `> 0 → 0` — random celebration (`confettiCine`, `sparkCine`, `danceOnce`, `Jumping`, `hula`, `breakOnce`, `celebrating`, `clapping`, `trophy`, ...) with `✦ done` bubble |
+| **Agent Thinking** | Triggered via `agent:update-active-count > 0` — alternates between all 25 `working-*` / desk animations (`laptop`, `desktop`, `thinking`, `coding`, `working-debugger`, `working-building`, `working-testing`, `working-deploying`, `working-wizard`, `working-juggling`, `working-rubber-duck`, `working-firefighting`, `working-reviewing`, `working-merging`, `working-pushing`, ...) and pacing / work beats (`•••` bubble) |
+| **Task Done** | Triggered when `activeCount` drops `> 0 → 0` — random celebration (`confettiCine`, `sparkCine`, `danceOnce`, `Jumping`, `hula`, `breakOnce`, `celebrating`, `clapping`, `trophy`, `happy`, `star`) with `✦ done` bubble |
 | **Sleep** | After `45s` of inactivity — `sleeping` / `Meditating` with `zZz` bubble |
 | **Click Reaction** | Random cheer jump/dance on click |
 
@@ -123,7 +123,7 @@ node --test test/clawd.test.cjs
 
 ```text
 clawd-sprites.js    Official clawd-quest pixel sprite data & clips (25 sprites, 26 clips)
-clawd-svg-pets.js   32 animated SVG pets from clawd-pet.vercel.app (MIT License)
+clawd-svg-pets.js   All 147 animated SVG pets from clawd-pet.vercel.app (MIT License)
 clawd-mascot.js     Canvas + SVG renderer, state machine, random clip scheduler & DOM tracker
 manage-clawd.cjs    Zero-dependency app.asar patcher CLI (install/verify/status/restore)
 install.ps1         Windows PowerShell installer wrapper
