@@ -1,0 +1,5 @@
+node_modules/
+.superpowers/
+*.backup*
+*.tmp.*
+.DS_Store
