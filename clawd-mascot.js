@@ -314,7 +314,10 @@
       }
       if (state !== 'typing') {
         setState('typing');
-        setClip(svgPets['working-typing'] ? 'working-typing' : 'LookingAroundEyesOnly', t + TYPING_TIMEOUT_MS);
+        const typeClip = !disabledClips.has('working-typing') && svgPets['working-typing']
+          ? 'working-typing'
+          : (!disabledClips.has('LookingAroundEyesOnly') ? 'LookingAroundEyesOnly' : 'stand');
+        setClip(typeClip, t + TYPING_TIMEOUT_MS);
       }
     }
 
@@ -434,7 +437,10 @@
       if (t - lastActivityAt >= SLEEP_AFTER_MS) {
         if (state !== 'sleep') {
           setState('sleep');
-          setClip(svgPets.sleeping ? 'sleeping' : 'Meditating', 0);
+          const sleepClip = !disabledClips.has('sleeping') && svgPets.sleeping
+            ? 'sleeping'
+            : (!disabledClips.has('Meditating') ? 'Meditating' : 'stand');
+          setClip(sleepClip, 0);
         }
         x = clampX(x, composerWidth, MASCOT_W);
         return state;
@@ -497,7 +503,12 @@
     return {
       getState: () => state,
       getClip: () => clipName,
-      setClip: (name, durMs = 3200) => setClip(name, now() + durMs),
+      setClip: (name, durMs = 3200) => {
+        targetX = null;
+        transientUntil = 0;
+        if (activeAgents === 0) setState('idle');
+        setClip(name, now() + durMs);
+      },
       getResolvedClip: () => clip,
       getCurrentFrameIndex,
       getPos: () => ({ x, dir, pinned }),
@@ -1070,6 +1081,7 @@
     function setPickerOpen(open) {
       pickerOpen = Boolean(open);
       picker.classList.toggle('open', pickerOpen);
+      host.style.zIndex = pickerOpen ? '2147483645' : '9990';
       if (pickerOpen) {
         if (!rowItems.length) buildPickerRows();
         if (typeof pickerSearch.focus === 'function') pickerSearch.focus();
@@ -1228,7 +1240,7 @@
     };
 
     doc.addEventListener('input', onEditorInput, listenOpts({ capture: true }));
-    doc.addEventListener('keydown', (e) => {
+    win.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && String(e.key || '').toLowerCase() === 'm') {
         e.preventDefault();
         e.stopPropagation();
@@ -1237,9 +1249,12 @@
       }
       if (pickerOpen && e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         setPickerOpen(false);
         return;
       }
+    }, listenOpts({ capture: true }));
+    doc.addEventListener('keydown', (e) => {
       if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
       onEditorInput(e);
     }, listenOpts({ capture: true }));

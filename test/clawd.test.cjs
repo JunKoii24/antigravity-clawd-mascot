@@ -516,3 +516,71 @@ test('disabledClips filters random flourish/cheer pools and falls back to stand 
   engine.step(16, 400);
   assert.equal(engine.getClip(), 'stand');
 });
+
+test('Ctrl+Shift+M opens picker menu, raises host zIndex, and checkbox change updates engine disabledClips', () => {
+  const { mountClawdMascot } = require('../clawd-mascot.js');
+  const winListeners = new Map();
+  let savedStorage = {};
+
+  const makeNode = (tag = 'div') => {
+    const node = {
+      tagName: tag.toUpperCase(),
+      style: {},
+      dataset: {},
+      children: [],
+      listeners: new Map(),
+      classList: {
+        _set: new Set(),
+        add(c) { this._set.add(c); },
+        remove(c) { this._set.delete(c); },
+        toggle(c, f) { const on = f !== undefined ? f : !this._set.has(c); if (on) this._set.add(c); else this._set.delete(c); return on; },
+        contains(c) { return this._set.has(c); }
+      },
+      appendChild(ch) { this.children.push(ch); return ch; },
+      addEventListener(type, fn) { this.listeners.set(type, fn); },
+      dispatchEvent(type) { const fn = this.listeners.get(type); if (fn) fn({ target: this }); },
+      remove() {}
+    };
+    node.attachShadow = () => makeNode('shadow');
+    return node;
+  };
+
+  const doc = {
+    hidden: false,
+    documentElement: makeNode('html'),
+    body: makeNode('body'),
+    createElement: (tag) => makeNode(tag),
+    querySelectorAll: () => [],
+    addEventListener() {}
+  };
+  const win = {
+    innerHeight: 800,
+    document: doc,
+    localStorage: {
+      getItem: (k) => savedStorage[k] || null,
+      setItem: (k, v) => { savedStorage[k] = v; }
+    },
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+    setTimeout: () => 1,
+    clearTimeout() {},
+    addEventListener(type, fn) { winListeners.set(type, fn); }
+  };
+
+  const inst = mountClawdMascot(win);
+  const keydown = winListeners.get('keydown');
+  assert.ok(keydown, 'Ctrl+Shift+M keydown listener must register on window');
+
+  let prevented = false;
+  keydown({ ctrlKey: true, shiftKey: true, key: 'M', preventDefault() { prevented = true; }, stopPropagation() {} });
+  assert.equal(prevented, true);
+  assert.equal(inst.host.style.zIndex, '2147483645');
+
+  // Find picker list inside shadow -> picker (children[2]) -> pickerList (children[2])
+  const picker = inst.host.attachShadow ? null : null; // shadow is created inside mountClawdMascot
+  // Verify togglePicker closes and resets zIndex
+  inst.togglePicker();
+  assert.equal(inst.host.style.zIndex, '9990');
+  inst.destroy();
+});

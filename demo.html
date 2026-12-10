@@ -138,6 +138,7 @@
       <button id="btn-walk">🐾 Đi tuần (Walk / Crab / Run)</button>
       <button id="btn-flourish">🎲 Hoạt ảnh ngẫu nhiên</button>
       <button id="btn-happy">✦ Nhảy vui (Click)</button>
+      <button id="btn-menu">☑ Menu chọn (Ctrl+Shift+M)</button>
       <select id="clip-select" aria-label="Chọn animation cụ thể" style="background:#23293a;color:#e8ecf4;border:1px solid #2e364d;border-radius:8px;padding:6px 10px;font-size:12.5px;">
         <option value="">-- Chọn thử mọi animation (173) --</option>
       </select>
@@ -189,6 +190,7 @@
       document.getElementById('btn-walk').addEventListener('click', () => inst.engine.setWalkForTest(1));
       document.getElementById('btn-flourish').addEventListener('click', () => inst.engine.triggerFlourish());
       document.getElementById('btn-happy').addEventListener('click', () => inst.engine.onClick());
+      document.getElementById('btn-menu').addEventListener('click', () => inst.togglePicker());
     });
   </script>
 </body>
