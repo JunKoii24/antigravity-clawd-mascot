@@ -1,0 +1,3 @@
+Excluded from the MIT License: the Clawd character and its pixel-art sprites/animations.
+Clawd and its animations are Anthropic's (from the clawd-quest sprites in the Claude desktop app),
+referenced via https://github.com/yuyongyan29-dev/claude-pet (clawd-pet/hooks/sprites.ts).

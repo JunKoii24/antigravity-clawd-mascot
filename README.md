@@ -1,17 +1,17 @@
 # Antigravity Clawd Mascot
 
-Mascot pixel-art **Clawd** chạy dọc viền trên thanh nhập liệu khung chat của **Antigravity IDE**, có animation phản ứng trực tiếp theo trạng thái hội thoại (lấy cảm hứng từ `claude-pet`).
+Mascot pixel-art **Clawd** chính chủ (dùng bộ sprite & clip `clawd-quest` từ [claude-pet](https://github.com/yuyongyan29-dev/claude-pet)) chạy dọc viền trên thanh nhập liệu khung chat của **Antigravity IDE**, có 25 bộ animation + hoạt ảnh ngẫu nhiên xảy ra tự nhiên theo trạng thái hội thoại.
 
 ## Tính năng & Trạng thái Animation
 
-| Trạng thái | Kích hoạt khi | Biểu cảm & Chuyển động |
+| Trạng thái | Kích hoạt khi | Hoạt ảnh & Chuyển động |
 | :--- | :--- | :--- |
-| `idle` / `walk` | Đang chờ ở khung chat | Thở nhẹ, chớp mắt, đi tuần hoàn qua lại trên viền thanh chat |
-| `typing` | Bạn gõ phím trong khung chat | Dừng lại, cúi mắt tập trung và gõ hai càng theo nhịp phím |
-| `thinking` | AI Agent đang xử lý (`agent:update-active-count > 0`) | Đi tuần tra nhanh kèm bong bóng `•••` |
-| `done` | AI Agent vừa hoàn tất câu trả lời (`>0 → 0`) | Mắt cười `^ ^`, má hồng, nhảy ăn mừng kèm `✦ done` |
-| `sleep` | Không tương tác sau 45 giây | Nhắm mắt `- -`, ngồi nghỉ kèm `zZz` |
-| `happy` | Click chuột trái vào Clawd | Nhảy vui tại chỗ (Double-click để ghim/bỏ ghim vị trí) |
+| `idle` / `walk` | Đang chờ ở khung chat | Luân phiên đứng (`stand`), đi dạo ngẫu nhiên theo 3 dáng (`walk`, `crabRun`, `run`) và các hoạt ảnh ngẫu nhiên (`wave`, `lookAround`, `hula`, `danceOnce`, `breakOnce`, `confettiCine`, `sparkCine`, `lightbulb`, `point`, `Dizzy`, `facepalm`, ...) |
+| `typing` | Bạn gõ phím trong khung chat | Liếc mắt tập trung (`LookingAroundEyesOnly`) |
+| `thinking` | AI Agent đang xử lý (`agent:update-active-count > 0`) | Ngồi làm việc (`laptop`, `desktop`, `thinking`) xen kẽ đi lại suy nghĩ |
+| `done` | AI Agent vừa hoàn tất câu trả lời (`>0 → 0`) | Tung hoa / nhảy ăn mừng ngẫu nhiên (`confettiCine`, `sparkCine`, `danceOnce`, `Jumping`, ...) kèm `✦ done` |
+| `sleep` | Không tương tác sau 45 giây | Thiền / ngủ nhịp 4fps (`Meditating`) kèm `zZz` |
+| `happy` | Click chuột trái vào Clawd | Phản ứng vui ngẫu nhiên (Double-click để ghim/bỏ ghim vị trí) |
 
 - **Cô lập tuyệt đối**: Dùng `Shadow DOM` + `position: fixed` bám `getBoundingClientRect()` của thanh chat (không bị `overflow: hidden` cắt mất mascot và không cản click vào UI nhờ `pointer-events: none`).
 - **Hiệu năng mượt**: Chỉ animate `transform` và `opacity` trên GPU compositor, tự tạm dừng `requestAnimationFrame` khi cửa sổ ẩn, hỗ trợ `prefers-reduced-motion`.

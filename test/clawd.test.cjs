@@ -6,7 +6,8 @@ const {
   createClawdEngine,
   clampX,
   wrapIpcInvoke,
-  buildClawdSvg
+  decodeSprite,
+  resolveClip
 } = require('../clawd-mascot.js');
 
 test('clampX handles narrow composer and normal bounds safely', () => {
@@ -61,7 +62,7 @@ test('agent active count drives thinking -> done -> idle transitions', () => {
   engine.step(16, 400);
   assert.equal(engine.getState(), 'done');
 
-  clock += 700; // 1700ms > 1500ms
+  clock += 5500;
   engine.step(16, 400);
   assert.equal(engine.getState(), 'idle');
 });
@@ -80,7 +81,7 @@ test('long inactivity enters sleep, and click triggers happy jump', () => {
   engine.onClick();
   assert.equal(engine.getState(), 'happy');
 
-  clock += 1300;
+  clock += 5500;
   engine.step(16, 400);
   assert.equal(engine.getState(), 'idle');
 });
@@ -124,12 +125,32 @@ test('wrapIpcInvoke chains cleanly with existing wrappers like ascii-wallpapers'
   assert.deepEqual(seenAgents, [2]);
 });
 
-test('buildClawdSvg includes terracotta Clawd pixel artwork and status bubbles', () => {
-  const svg = buildClawdSvg();
-  assert.ok(svg.includes('<svg'));
-  assert.ok(svg.includes('#D97757'));
-  assert.ok(svg.includes('clawd-leg'));
-  assert.ok(svg.includes('clawd-eye'));
+test('decodeSprite decodes official clawd-quest sprites and clips accurately', () => {
+  const sway = decodeSprite('Swaying');
+  assert.ok(sway && sway.frames.length > 1);
+  assert.equal(sway.frames[0].length, 48 * 40);
+  // Official Clawd terracotta palette (#d97757)
+  assert.ok(sway.rgbaPalette.some(([r, g, b]) => r === 0xd9 && g === 0x77 && b === 0x57));
+
+  const crab = resolveClip('crabRun');
+  assert.equal(crab.sp, 'CrabWalking');
+  assert.equal(crab.loop, true);
+});
+
+test('idle triggers random flourishes and gaits from claude-pet', () => {
+  let clock = 0;
+  let rIdx = 0;
+  const seq = [0.7, 0.2, 0.4, 0.9, 0.1, 0.6];
+  const engine = createClawdEngine({
+    now: () => clock,
+    random: () => seq[rIdx++ % seq.length]
+  });
+
+  assert.equal(engine.getClip(), 'stand');
+  clock += 3000;
+  engine.step(16, 400);
+  // Should pick a random flourish (since first rand 0.7 >= 0.5)
+  assert.notEqual(engine.getClip(), 'stand');
 });
 
 // --- Task 2: ASAR Patcher & CLI Tests ---

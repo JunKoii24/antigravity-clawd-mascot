@@ -135,7 +135,8 @@
     <div class="controls">
       <button class="primary" id="btn-think">▶ Mô phỏng AI Thinking</button>
       <button id="btn-done">✔ Mô phỏng AI Done</button>
-      <button id="btn-walk">🐾 Đi tuần (Walk)</button>
+      <button id="btn-walk">🐾 Đi tuần (Walk / Crab / Run)</button>
+      <button id="btn-flourish">🎲 Hoạt ảnh ngẫu nhiên</button>
       <button id="btn-happy">✦ Nhảy vui (Click)</button>
     </div>
 
@@ -148,6 +149,7 @@
     </div>
   </div>
 
+  <script src="./clawd-sprites.js"></script>
   <script src="./clawd-mascot.js"></script>
   <script>
     window.addEventListener('DOMContentLoaded', () => {
@@ -156,13 +158,17 @@
       setInterval(() => {
         if (inst && inst.engine) {
           const p = inst.engine.getPos();
-          badge.textContent = 'state: ' + inst.engine.getState() + (p.pinned ? ' (pinned)' : '');
+          badge.textContent = 'state: ' + inst.engine.getState() + ' • ' + inst.engine.getClip() + (p.pinned ? ' (pinned)' : '');
         }
       }, 120);
 
       document.getElementById('btn-think').addEventListener('click', () => inst.engine.onAgents(1));
-      document.getElementById('btn-done').addEventListener('click', () => inst.engine.onAgents(0));
+      document.getElementById('btn-done').addEventListener('click', () => {
+        if (inst.engine.getState() !== 'thinking') inst.engine.onAgents(1);
+        inst.engine.onAgents(0);
+      });
       document.getElementById('btn-walk').addEventListener('click', () => inst.engine.setWalkForTest(1));
+      document.getElementById('btn-flourish').addEventListener('click', () => inst.engine.triggerFlourish());
       document.getElementById('btn-happy').addEventListener('click', () => inst.engine.onClick());
     });
   </script>

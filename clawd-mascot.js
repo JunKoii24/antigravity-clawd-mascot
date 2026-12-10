@@ -1,18 +1,123 @@
-/* Antigravity Clawd Mascot — animated pixel-art companion on the chat composer bar. */
+/* Antigravity Clawd Mascot — official clawd-quest pixel sprites & random clip scheduler (inspired by claude-pet). */
 ;(() => {
   'use strict';
 
-  const MASCOT_W = 42;
-  const MASCOT_H = 36;
+  const CW = 48;
+  const CH = 40;
+  const AX = 20;
+  const AY = 40;
+  const MASCOT_W = 56;
+  const MASCOT_H = 47;
   const EDGE_PAD = 6;
   const TYPING_TIMEOUT_MS = 1200;
-  const DONE_DURATION_MS = 1500;
-  const HAPPY_DURATION_MS = 1100;
+  const DONE_DURATION_MS = 2400;
+  const HAPPY_DURATION_MS = 1800;
   const SLEEP_AFTER_MS = 45000;
   const MAX_DT_MS = 100;
-  const WALK_SPEED_PX_S = 44;
-  const THINK_SPEED_PX_S = 82;
   const PREFS_KEY = 'agyClawdMascotPrefs.v1';
+
+  const GAITS = [['walk', 6], ['crabRun', 2], ['run', 2]];
+  const GAIT_SPEED = { walk: 48, crabRun: 58, run: 128 };
+
+  const FLOURISH = [
+    ['sway', 3], ['lookAround', 3], ['LookingAroundEyesOnly', 2], ['turning', 3], ['point', 3], ['wave', 3],
+    ['danceOnce', 3], ['excitedPick', 2], ['hula', 2], ['startHop', 2], ['Jumping', 2], ['breakOnce', 2],
+    ['thinking', 1], ['lightbulb', 1], ['meditate', 1], ['danceCine', 1], ['confettiCine', 1], ['sparkCine', 1],
+    ['facepalm', 1], ['Dizzy', 1], ['breakCine', 1]
+  ];
+
+  const WORK_DESK = [['laptop', 5], ['desktop', 4], ['thinking', 3]];
+  const WORK_BEATS = [
+    ['lookAround', 2], ['LookingAroundEyesOnly', 2], ['point', 2], ['thinking', 2], ['turning', 2],
+    ['lightbulb', 1], ['excitedPick', 1], ['sway', 1], ['startHop', 1], ['wave', 1]
+  ];
+  const CHEER = ['danceOnce', 'startHop', 'excitedPick', 'wave', 'Jumping', 'hula', 'breakOnce', 'confettiCine', 'sparkCine'];
+
+  function getSpriteData() {
+    if (typeof globalThis !== 'undefined' && globalThis.__agyClawdSprites) {
+      return globalThis.__agyClawdSprites;
+    }
+    if (typeof window === 'undefined' && typeof require === 'function') {
+      try { return require('./clawd-sprites.js'); } catch {}
+    }
+    return { SPRITES: {}, CLIPS: {} };
+  }
+
+  function hexToRgba(hex) {
+    const n = parseInt(String(hex).slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
+  }
+
+  const decodedCache = new Map();
+
+  function decodeSprite(name, spriteData = getSpriteData()) {
+    const t = spriteData.SPRITES && spriteData.SPRITES[name];
+    if (!t) return null;
+    if (decodedCache.has(name)) return decodedCache.get(name);
+
+    const a = t.a0 && t.a0[2] > 0 ? t.a0 : [0, 0, t.w, t.h];
+    const ox = Math.round(AX - (a[0] + a[2] / 2));
+    const oy = AY - (a[1] + a[3]);
+    const raw = Uint8Array.from([...t.base].map((c) => (c === '.' ? 255 : parseInt(c, 36))));
+
+    const place = (src) => {
+      const out = new Uint8Array(CW * CH).fill(255);
+      for (let i = 0; i < src.length; i++) {
+        const v = src[i];
+        if (v === 255) continue;
+        const x = (i % t.w) + ox;
+        const y = Math.floor(i / t.w) + oy;
+        if (x >= 0 && x < CW && y >= 0 && y < CH) out[y * CW + x] = v;
+      }
+      return out;
+    };
+
+    const frames = [place(raw)];
+    for (const d of t.deltas || []) {
+      if (d) {
+        const toks = d.split(',');
+        for (let i = 0; i < toks.length; i++) {
+          const tok = toks[i];
+          const k = tok.length - 1;
+          raw[parseInt(tok.slice(0, k), 36)] = tok[k] === '.' ? 255 : parseInt(tok[k], 36);
+        }
+      }
+      frames.push(place(raw));
+    }
+
+    const rgbaPalette = (t.palette || []).map(hexToRgba);
+    const out = { name, fps: t.fps || 12, rgbaPalette, frames };
+    decodedCache.set(name, out);
+    return out;
+  }
+
+  function resolveClip(clipName, spriteData = getSpriteData()) {
+    if (clipName === 'stand') {
+      return { sp: 'Swaying', start: 0, end: 0, fps: 1, loop: true };
+    }
+    const CLIPS = spriteData.CLIPS || {};
+    const c = CLIPS[clipName];
+    if (c) {
+      const sp = decodeSprite(c.sp, spriteData);
+      const maxIdx = sp ? sp.frames.length - 1 : 0;
+      return {
+        sp: c.sp,
+        start: c.start || 0,
+        end: c.end !== undefined ? Math.min(c.end, maxIdx) : maxIdx,
+        fps: c.fps || (sp ? sp.fps : 12),
+        loop: c.end === undefined
+      };
+    }
+    const sp = decodeSprite(clipName, spriteData);
+    const maxIdx = sp ? sp.frames.length - 1 : 0;
+    return {
+      sp: clipName,
+      start: 0,
+      end: maxIdx,
+      fps: sp ? sp.fps : 12,
+      loop: true
+    };
+  }
 
   function clampX(x, composerWidth, mascotWidth = MASCOT_W) {
     if (!Number.isFinite(composerWidth) || composerWidth <= mascotWidth + 8) return 0;
@@ -22,22 +127,62 @@
     return Math.min(max, Math.max(min, x));
   }
 
+  function pickWeighted(items, rand, recent = []) {
+    const filtered = items.filter(([name]) => !recent.includes(name));
+    const pool = filtered.length ? filtered : items;
+    let total = 0;
+    for (let i = 0; i < pool.length; i++) total += pool[i][1];
+    let r = rand() * total;
+    for (let i = 0; i < pool.length; i++) {
+      r -= pool[i][1];
+      if (r <= 0) return pool[i][0];
+    }
+    return pool[pool.length - 1][0];
+  }
+
   function createClawdEngine(opts = {}) {
     const now = typeof opts.now === 'function' ? opts.now : () => Date.now();
     const rand = typeof opts.random === 'function' ? opts.random : () => Math.random();
     const onStateChange = typeof opts.onStateChange === 'function' ? opts.onStateChange : null;
+    const onClipChange = typeof opts.onClipChange === 'function' ? opts.onClipChange : null;
+    const spriteData = opts.spriteData || getSpriteData();
 
     let state = 'idle';
+    let clipName = 'stand';
+    let clip = resolveClip('stand', spriteData);
+    let clipStartedAt = now();
+    let clipUntil = 0;
     let x = 24;
+    let targetX = null;
     let dir = 1; // 1 = right, -1 = left
     let activeAgents = 0;
     let lastActivityAt = now();
     let typingUntil = 0;
-    let transientUntil = 0; // for 'done' or 'happy'
-    let walkUntil = 0;
-    let nextWalkDecisionAt = now() + 2200;
+    let transientUntil = 0;
+    let nextDecisionAt = now() + 1800;
     let pinned = Boolean(opts.pinned);
     let reducedMotion = Boolean(opts.reducedMotion);
+    const recentClips = [];
+
+    function rememberClip(name) {
+      if (name === 'stand' || name in GAIT_SPEED) return;
+      recentClips.push(name);
+      if (recentClips.length > 5) recentClips.shift();
+    }
+
+    function setClip(name, untilMs = 0) {
+      clipName = name;
+      clip = resolveClip(name, spriteData);
+      clipStartedAt = now();
+      clipUntil = untilMs;
+      rememberClip(name);
+      if (onClipChange) onClipChange(clipName);
+    }
+
+    function clipDurationMs(c) {
+      const count = Math.max(1, c.end - c.start + 1);
+      return (count * 1000) / Math.max(1, c.fps);
+    }
 
     function setState(next) {
       if (state === next) return;
@@ -49,15 +194,53 @@
       lastActivityAt = t;
     }
 
+    function startRandomFlourish(t) {
+      const picked = pickWeighted(FLOURISH, rand, recentClips);
+      const resolved = resolveClip(picked, spriteData);
+      const dur = resolved.loop ? Math.min(3600, clipDurationMs(resolved) * 2) : clipDurationMs(resolved);
+      setClip(picked, t + dur);
+      targetX = null;
+    }
+
+    function startRandomWalk(t, composerWidth) {
+      if (pinned || reducedMotion || composerWidth <= MASCOT_W + 24) {
+        startRandomFlourish(t);
+        return;
+      }
+      const gait = pickWeighted(GAITS, rand);
+      const min = EDGE_PAD;
+      const max = Math.max(min, composerWidth - MASCOT_W - EDGE_PAD);
+      const span = Math.min(220, max - min);
+      const lo = Math.max(min, x - span / 2);
+      const hi = Math.min(max, lo + span);
+      let dest = lo + rand() * Math.max(0, hi - lo);
+      if (Math.abs(dest - x) < 24) {
+        dest = x + (x < (min + max) / 2 ? 48 : -48);
+      }
+      dest = clampX(dest, composerWidth, MASCOT_W);
+      if (Math.abs(dest - x) < 12) {
+        startRandomFlourish(t);
+        return;
+      }
+      dir = dest >= x ? 1 : -1;
+      targetX = dest;
+      setState('walk');
+      setClip(gait, t + 6000);
+    }
+
     function onTyping() {
       const t = now();
       touch(t);
       typingUntil = t + TYPING_TIMEOUT_MS;
+      targetX = null;
       if (activeAgents > 0) {
         setState('thinking');
         return;
       }
-      setState('typing');
+      if (state !== 'typing') {
+        setState('typing');
+        setClip('LookingAroundEyesOnly', t + TYPING_TIMEOUT_MS);
+      }
     }
 
     function onAgents(count) {
@@ -68,10 +251,19 @@
       if (n > 0 || prev > 0) touch(t);
       if (n > 0) {
         transientUntil = 0;
+        targetX = null;
         setState('thinking');
+        if (prev === 0) {
+          const desk = pickWeighted(WORK_DESK, rand);
+          setClip(desk, t + 4500 + Math.floor(rand() * 3500));
+        }
       } else if (prev > 0 && n === 0) {
-        transientUntil = t + DONE_DURATION_MS;
+        targetX = null;
+        const cheer = CHEER[Math.floor(rand() * CHEER.length)] || 'danceOnce';
+        const dur = Math.max(DONE_DURATION_MS, clipDurationMs(resolveClip(cheer, spriteData)));
+        transientUntil = t + dur;
         setState('done');
+        setClip(cheer, transientUntil);
       }
     }
 
@@ -79,24 +271,45 @@
       const t = now();
       touch(t);
       if (activeAgents > 0) return;
-      transientUntil = t + HAPPY_DURATION_MS;
+      targetX = null;
+      const reaction = CHEER[Math.floor(rand() * CHEER.length)] || 'startHop';
+      const dur = Math.max(HAPPY_DURATION_MS, clipDurationMs(resolveClip(reaction, spriteData)));
+      transientUntil = t + dur;
       setState('happy');
+      setClip(reaction, transientUntil);
+    }
+
+    function triggerFlourish() {
+      const t = now();
+      touch(t);
+      if (activeAgents > 0) return;
+      setState('idle');
+      startRandomFlourish(t);
     }
 
     function setPinned(v) {
       pinned = Boolean(v);
-      if (pinned && state === 'walk') setState('idle');
+      if (pinned && state === 'walk') {
+        targetX = null;
+        setState('idle');
+        setClip('stand', 0);
+      }
     }
 
     function setReducedMotion(v) {
       reducedMotion = Boolean(v);
-      if (reducedMotion && state === 'walk') setState('idle');
+      if (reducedMotion) {
+        targetX = null;
+        setClip('stand', 0);
+        if (state === 'walk') setState('idle');
+      }
     }
 
     function setWalkForTest(direction = 1) {
       dir = direction >= 0 ? 1 : -1;
-      walkUntil = now() + 3000;
+      targetX = dir > 0 ? x + 120 : Math.max(EDGE_PAD, x - 120);
       setState('walk');
+      setClip('walk', now() + 3000);
     }
 
     function step(dtMs, composerWidth = 360) {
@@ -106,11 +319,27 @@
 
       if (activeAgents > 0) {
         setState('thinking');
-        if (canMove && dt > 0) {
-          x += dir * (THINK_SPEED_PX_S * dt) / 1000;
-          const max = composerWidth - MASCOT_W - EDGE_PAD;
-          if (x >= max) { x = max; dir = -1; }
-          else if (x <= EDGE_PAD) { x = EDGE_PAD; dir = 1; }
+        if (targetX !== null && canMove && dt > 0) {
+          const speed = GAIT_SPEED[clipName] || 48;
+          const stepPx = (speed * dt) / 1000;
+          if (Math.abs(targetX - x) <= stepPx) {
+            x = targetX;
+            targetX = null;
+            const beat = rand() < 0.65 ? pickWeighted(WORK_DESK, rand) : pickWeighted(WORK_BEATS, rand, recentClips);
+            setClip(beat, t + 3200 + Math.floor(rand() * 3500));
+          } else {
+            x += Math.sign(targetX - x) * stepPx;
+          }
+        } else if (t >= clipUntil) {
+          if (canMove && rand() < 0.38) {
+            const dest = clampX(EDGE_PAD + rand() * (composerWidth - MASCOT_W - EDGE_PAD * 2), composerWidth, MASCOT_W);
+            dir = dest >= x ? 1 : -1;
+            targetX = dest;
+            setClip('walk', t + 4000);
+          } else {
+            const beat = rand() < 0.6 ? pickWeighted(WORK_DESK, rand) : pickWeighted(WORK_BEATS, rand, recentClips);
+            setClip(beat, t + 2800 + Math.floor(rand() * 3200));
+          }
         }
         x = clampX(x, composerWidth, MASCOT_W);
         return state;
@@ -128,30 +357,49 @@
       }
 
       if (t - lastActivityAt >= SLEEP_AFTER_MS) {
-        setState('sleep');
+        if (state !== 'sleep') {
+          setState('sleep');
+          setClip('Meditating', 0);
+        }
         x = clampX(x, composerWidth, MASCOT_W);
         return state;
       }
 
       if (state === 'walk') {
-        if (!canMove || t >= walkUntil) {
+        if (!canMove || targetX === null || t >= clipUntil) {
+          targetX = null;
           setState('idle');
-          nextWalkDecisionAt = t + 1800 + Math.floor(rand() * 2600);
+          setClip('stand', 0);
+          nextDecisionAt = t + 1200 + Math.floor(rand() * 2300);
         } else if (dt > 0) {
-          x += dir * (WALK_SPEED_PX_S * dt) / 1000;
-          const max = composerWidth - MASCOT_W - EDGE_PAD;
-          if (x >= max) { x = max; dir = -1; }
-          else if (x <= EDGE_PAD) { x = EDGE_PAD; dir = 1; }
+          const speed = GAIT_SPEED[clipName] || 48;
+          const stepPx = (speed * dt) / 1000;
+          if (Math.abs(targetX - x) <= stepPx) {
+            x = targetX;
+            targetX = null;
+            setState('idle');
+            if (rand() < 0.42) {
+              startRandomFlourish(t);
+            } else {
+              setClip('stand', 0);
+              nextDecisionAt = t + 1200 + Math.floor(rand() * 2300);
+            }
+          } else {
+            x += Math.sign(targetX - x) * stepPx;
+          }
         }
       } else {
         setState('idle');
-        if (canMove && t >= nextWalkDecisionAt) {
-          if (rand() < 0.58) {
-            if (rand() < 0.45) dir = -dir;
-            walkUntil = t + 1600 + Math.floor(rand() * 2800);
-            setState('walk');
+        if (clipName !== 'stand') {
+          if (t >= clipUntil) {
+            setClip('stand', 0);
+            nextDecisionAt = t + 1200 + Math.floor(rand() * 2300);
+          }
+        } else if (t >= nextDecisionAt) {
+          if (canMove && rand() < 0.5) {
+            startRandomWalk(t, composerWidth);
           } else {
-            nextWalkDecisionAt = t + 1500 + Math.floor(rand() * 2200);
+            startRandomFlourish(t);
           }
         }
       }
@@ -160,13 +408,28 @@
       return state;
     }
 
+    function getCurrentFrameIndex() {
+      if (reducedMotion) return 0;
+      const c = clip;
+      const count = Math.max(1, c.end - c.start + 1);
+      const fps = state === 'sleep' ? 4 : c.fps;
+      const elapsed = Math.max(0, now() - clipStartedAt);
+      const rawStep = Math.floor((elapsed * fps) / 1000);
+      const offset = c.loop ? (rawStep % count) : Math.min(count - 1, rawStep);
+      return c.start + offset;
+    }
+
     return {
       getState: () => state,
+      getClip: () => clipName,
+      getResolvedClip: () => clip,
+      getCurrentFrameIndex,
       getPos: () => ({ x, dir, pinned }),
       setPos: (nextX) => { x = Number(nextX) || 0; },
       onTyping,
       onAgents,
       onClick,
+      triggerFlourish,
       setPinned,
       setReducedMotion,
       setWalkForTest,
@@ -199,71 +462,25 @@
     };
   }
 
-  function buildClawdSvg() {
-    return `
-<svg class="clawd-svg" viewBox="0 0 24 20" width="${MASCOT_W}" height="${MASCOT_H}" shape-rendering="crispEdges" aria-hidden="true">
-  <!-- Ground contact shadow -->
-  <rect class="clawd-shadow" x="5" y="18" width="14" height="1" fill="#000000" opacity="0.22"/>
-  <!-- Legs (2 alternating pairs for scuttling walk) -->
-  <g class="clawd-leg clawd-leg-a">
-    <rect x="6" y="14" width="2" height="4" fill="#B85A3B"/>
-    <rect x="13" y="14" width="2" height="4" fill="#B85A3B"/>
-  </g>
-  <g class="clawd-leg clawd-leg-b">
-    <rect x="9" y="14" width="2" height="4" fill="#C66646"/>
-    <rect x="16" y="14" width="2" height="4" fill="#C66646"/>
-  </g>
-  <!-- Body group (bobs on walk/idle/happy) -->
-  <g class="clawd-body">
-    <!-- Left & Right Claws -->
-    <g class="clawd-claw-l">
-      <rect x="2" y="8" width="3" height="3" fill="#D97757"/>
-      <rect x="1" y="7" width="2" height="2" fill="#E89275"/>
-      <rect x="1" y="10" width="2" height="2" fill="#B85A3B"/>
-    </g>
-    <g class="clawd-claw-r">
-      <rect x="19" y="8" width="3" height="3" fill="#D97757"/>
-      <rect x="21" y="7" width="2" height="2" fill="#E89275"/>
-      <rect x="21" y="10" width="2" height="2" fill="#B85A3B"/>
-    </g>
-    <!-- Main Blocky Pixel Torso -->
-    <rect x="6" y="4" width="12" height="1" fill="#E89275"/>
-    <rect x="5" y="5" width="14" height="9" fill="#D97757"/>
-    <rect x="6" y="5" width="12" height="1" fill="#E89275"/>
-    <rect x="5" y="13" width="14" height="1" fill="#B85A3B"/>
-    <!-- Blush cheeks (shown in happy/done) -->
-    <g class="clawd-blush">
-      <rect x="6" y="10" width="2" height="1" fill="#FF9E8A"/>
-      <rect x="16" y="10" width="2" height="1" fill="#FF9E8A"/>
-    </g>
-    <!-- Open eyes -->
-    <g class="clawd-eye eye-open">
-      <rect x="8" y="8" width="2" height="2" fill="#1F1917"/>
-      <rect x="8" y="8" width="1" height="1" fill="#FFF8F2"/>
-      <rect x="14" y="8" width="2" height="2" fill="#1F1917"/>
-      <rect x="14" y="8" width="1" height="1" fill="#FFF8F2"/>
-    </g>
-    <!-- Focused downward eyes (typing / thinking) -->
-    <g class="clawd-eye eye-focus">
-      <rect x="8" y="9" width="2" height="2" fill="#1F1917"/>
-      <rect x="14" y="9" width="2" height="2" fill="#1F1917"/>
-    </g>
-    <!-- Happy ^ ^ eyes (done / click) -->
-    <g class="clawd-eye eye-happy">
-      <rect x="8" y="8" width="1" height="1" fill="#1F1917"/>
-      <rect x="9" y="7" width="1" height="1" fill="#1F1917"/>
-      <rect x="10" y="8" width="1" height="1" fill="#1F1917"/>
-      <rect x="13" y="8" width="1" height="1" fill="#1F1917"/>
-      <rect x="14" y="7" width="1" height="1" fill="#1F1917"/>
-      <rect x="15" y="8" width="1" height="1" fill="#1F1917"/>
-    </g>
-    <!-- Sleeping - - eyes -->
-    <g class="clawd-eye eye-sleep">
-      <rect x="8" y="9" width="2" height="1" fill="#1F1917"/>
-      <rect x="14" y="9" width="2" height="1" fill="#1F1917"/>
-    </g>
-  </g>
-</svg>`.trim();
+  function renderFrameToCanvas(ctx, imageData, sprite, frameIdx) {
+    if (!ctx || !imageData || !sprite) return;
+    const frame = sprite.frames[Math.min(sprite.frames.length - 1, Math.max(0, frameIdx))];
+    if (!frame) return;
+    const data = imageData.data;
+    const pal = sprite.rgbaPalette;
+    for (let i = 0, p = 0; i < frame.length; i++, p += 4) {
+      const idx = frame[i];
+      if (idx === 255 || !pal[idx]) {
+        data[p + 3] = 0;
+      } else {
+        const c = pal[idx];
+        data[p] = c[0];
+        data[p + 1] = c[1];
+        data[p + 2] = c[2];
+        data[p + 3] = 255;
+      }
+    }
+    ctx.putImageData(imageData, 0, 0);
   }
 
   const STYLES = `
@@ -334,87 +551,16 @@
 .clawd-hit:active {
   transform: translate3d(0, 0, 0) scale(0.96);
 }
-.clawd-svg {
+.clawd-canvas {
   display: block;
-  overflow: visible;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.25));
+  width: ${MASCOT_W}px;
+  height: ${MASCOT_H}px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
-
-/* Eye & blush visibility by state */
-.eye-focus, .eye-happy, .eye-sleep, .clawd-blush { opacity: 0; }
-.eye-open { opacity: 1; }
-
-.track[data-state="idle"] .eye-open {
-  animation: clawd-blink 4.6s infinite;
-}
-.track[data-state="typing"] .eye-open,
-.track[data-state="thinking"] .eye-open { opacity: 0; }
-.track[data-state="typing"] .eye-focus,
-.track[data-state="thinking"] .eye-focus { opacity: 1; }
-
-.track[data-state="done"] .eye-open,
-.track[data-state="happy"] .eye-open { opacity: 0; }
-.track[data-state="done"] .eye-happy,
-.track[data-state="happy"] .eye-happy,
-.track[data-state="done"] .clawd-blush,
-.track[data-state="happy"] .clawd-blush { opacity: 1; }
-
-.track[data-state="sleep"] .eye-open { opacity: 0; }
-.track[data-state="sleep"] .eye-sleep { opacity: 1; }
-
-/* GPU transform/opacity animations per state */
-.track[data-state="idle"] .clawd-body {
-  animation: clawd-breathe 2.4s ease-in-out infinite;
-}
-.track[data-state="walk"] .clawd-body {
-  animation: clawd-bob 0.34s ease-in-out infinite;
-}
-.track[data-state="walk"] .clawd-leg-a {
-  animation: clawd-step 0.34s steps(2, end) infinite;
-}
-.track[data-state="walk"] .clawd-leg-b {
-  animation: clawd-step 0.34s steps(2, end) -0.17s infinite;
-}
-.track[data-state="typing"] .clawd-body {
-  animation: clawd-type-nod 0.28s ease-in-out infinite;
-}
-.track[data-state="typing"] .clawd-claw-l {
-  animation: clawd-tap 0.22s ease-in-out infinite;
-}
-.track[data-state="typing"] .clawd-claw-r {
-  animation: clawd-tap 0.22s ease-in-out -0.11s infinite;
-}
-.track[data-state="thinking"] .clawd-body {
-  animation: clawd-bob 0.22s ease-in-out infinite;
-}
-.track[data-state="thinking"] .clawd-leg-a {
-  animation: clawd-step 0.22s steps(2, end) infinite;
-}
-.track[data-state="thinking"] .clawd-leg-b {
-  animation: clawd-step 0.22s steps(2, end) -0.11s infinite;
-}
-.track[data-state="thinking"] .clawd-claw-l,
-.track[data-state="thinking"] .clawd-claw-r {
-  animation: clawd-tap 0.24s ease-in-out infinite;
-}
-.track[data-state="done"] .clawd-body,
-.track[data-state="happy"] .clawd-body {
-  animation: clawd-jump 0.45s var(--ease-out) 2;
-}
-.track[data-state="done"] .clawd-claw-l,
-.track[data-state="done"] .clawd-claw-r,
-.track[data-state="happy"] .clawd-claw-l,
-.track[data-state="happy"] .clawd-claw-r {
-  animation: clawd-cheer 0.3s ease-in-out 4;
-}
-.track[data-state="sleep"] .clawd-body {
-  transform: translate3d(0, 1.5px, 0);
-}
-
-/* Status bubble (never flips horizontally) */
 .bubble {
   position: absolute;
-  bottom: ${MASCOT_H - 2}px;
+  bottom: ${MASCOT_H - 6}px;
   left: 50%;
   transform: translate3d(-50%, 3px, 0) scale(0.95);
   padding: 1px 6px;
@@ -433,43 +579,9 @@
   opacity: 1;
   transform: translate3d(-50%, 0, 0) scale(1);
 }
-
-@keyframes clawd-breathe {
-  0%, 100% { transform: translate3d(0, 0, 0); }
-  50% { transform: translate3d(0, -1px, 0); }
-}
-@keyframes clawd-bob {
-  0%, 100% { transform: translate3d(0, 0, 0); }
-  50% { transform: translate3d(0, -1.6px, 0); }
-}
-@keyframes clawd-step {
-  0% { transform: translate3d(0, 0, 0); }
-  50% { transform: translate3d(0, -1.8px, 0); }
-}
-@keyframes clawd-type-nod {
-  0%, 100% { transform: translate3d(0, 0.5px, 0); }
-  50% { transform: translate3d(0, -0.8px, 0); }
-}
-@keyframes clawd-tap {
-  0%, 100% { transform: translate3d(0, 0, 0); }
-  50% { transform: translate3d(0, -1.5px, 0); }
-}
-@keyframes clawd-jump {
-  0%, 100% { transform: translate3d(0, 0, 0); }
-  45% { transform: translate3d(0, -6px, 0); }
-}
-@keyframes clawd-cheer {
-  0%, 100% { transform: translate3d(0, 0, 0); }
-  50% { transform: translate3d(0, -2.5px, 0); }
-}
-@keyframes clawd-blink {
-  0%, 92%, 100% { opacity: 1; }
-  95% { opacity: 0; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .clawd-body, .clawd-leg-a, .clawd-leg-b, .clawd-claw-l, .clawd-claw-r {
-    animation: none !important;
+  .track, .clawd-hit, .sprite-flip, .bubble {
+    transition: none !important;
   }
 }
 `.trim();
@@ -511,7 +623,7 @@
     const direct = doc.querySelectorAll('.agy-sheet .surface-composer, .surface-composer, [data-clawd-composer]');
     for (const box of direct) {
       const r = box.getBoundingClientRect();
-      if (r.width >= 140 && r.height >= 24 && r.bottom > 40 && r.top < win.innerHeight - 8 && r.top >= MASCOT_H - 6) {
+      if (r.width >= 140 && r.height >= 24 && r.bottom > 40 && r.top < win.innerHeight - 8 && r.top >= MASCOT_H - 12) {
         const st = win.getComputedStyle(box);
         if (st.display !== 'none' && st.visibility !== 'hidden' && Number(st.opacity) !== 0) {
           return box;
@@ -533,7 +645,7 @@
 
       const box = climbToComposerCard(el, win);
       const br = box.getBoundingClientRect();
-      if (br.top < MASCOT_H - 6) continue;
+      if (br.top < MASCOT_H - 12) continue;
 
       const hint = `${el.getAttribute('placeholder') || ''} ${el.getAttribute('aria-label') || ''} ${box.className || ''}`;
       let score = br.top * 0.4 + Math.min(br.width, 680) * 0.3;
@@ -566,7 +678,7 @@
     if (state === 'thinking') return '•••';
     if (state === 'sleep') return 'zZz';
     if (state === 'done') return '✦ done';
-    if (state === 'happy') return pinned ? '📌' : '✦';
+    if (state === 'happy' && pinned) return '📌';
     return '';
   }
 
@@ -609,12 +721,20 @@
 
     const hit = doc.createElement('div');
     hit.className = 'clawd-hit';
-    hit.title = 'Clawd — Click: jump • Double-click: pin/unpin';
+    hit.title = 'Clawd — Click: jump/cheer • Double-click: pin/unpin';
 
     const flip = doc.createElement('div');
     flip.className = 'sprite-flip';
-    flip.innerHTML = buildClawdSvg();
 
+    const canvas = doc.createElement('canvas');
+    canvas.className = 'clawd-canvas';
+    canvas.width = CW;
+    canvas.height = CH;
+    const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+    if (ctx) ctx.imageSmoothingEnabled = false;
+    const imageData = ctx && typeof ctx.createImageData === 'function' ? ctx.createImageData(CW, CH) : null;
+
+    flip.appendChild(canvas);
     hit.appendChild(flip);
     carriage.appendChild(bubble);
     carriage.appendChild(hit);
@@ -626,6 +746,9 @@
     const mediaQuery = typeof win.matchMedia === 'function'
       ? win.matchMedia('(prefers-reduced-motion: reduce)')
       : null;
+
+    const spriteData = getSpriteData();
+    let lastSpriteKey = '';
 
     function applyVisualState(s) {
       track.dataset.state = s;
@@ -641,6 +764,7 @@
     const engine = createClawdEngine({
       pinned: prefs.pinned,
       reducedMotion: Boolean(mediaQuery && mediaQuery.matches),
+      spriteData,
       onStateChange: applyVisualState
     });
 
@@ -704,7 +828,7 @@
         return;
       }
       boxWidth = r.width;
-      const topY = Math.max(2, Math.round(r.top - MASCOT_H + 4));
+      const topY = Math.max(2, Math.round(r.top - MASCOT_H + 2));
       const leftX = Math.round(r.left);
       const w = Math.round(r.width);
 
@@ -773,7 +897,6 @@
     win.addEventListener('resize', () => syncTrackPosition(false, lastTs), listenOpts({ passive: true }));
     win.addEventListener('scroll', () => syncTrackPosition(false, lastTs), listenOpts({ passive: true, capture: true }));
 
-    // Chain-safe IPC hook for Antigravity's running agent count
     let unhookIpc = () => {};
     try {
       const ipc = typeof electron_1 !== 'undefined' && electron_1 && electron_1.ipcRenderer
@@ -785,6 +908,17 @@
     let rafId = 0;
     let lastTs = 0;
 
+    function drawCurrentFrame() {
+      if (!ctx || !imageData) return;
+      const resolved = engine.getResolvedClip();
+      const idx = engine.getCurrentFrameIndex();
+      const key = `${resolved.sp}@${idx}`;
+      if (key === lastSpriteKey) return;
+      lastSpriteKey = key;
+      const sprite = decodeSprite(resolved.sp, spriteData);
+      if (sprite) renderFrameToCanvas(ctx, imageData, sprite, idx);
+    }
+
     function frame(ts) {
       if (destroyed || doc.hidden) {
         rafId = 0;
@@ -795,6 +929,7 @@
       lastTs = ts;
       syncTrackPosition(true, ts);
       engine.step(dt, boxWidth);
+      drawCurrentFrame();
       const pos = engine.getPos();
       const rx = Number(pos.x.toFixed(1));
       if (rx !== lastX) {
@@ -827,6 +962,7 @@
     currentBox = findComposerBox(doc, win);
     lastScanTs = 0;
     syncTrackPosition(false, 0);
+    drawCurrentFrame();
     startLoop();
 
     return {
@@ -851,13 +987,19 @@
   }
 
   const api = {
+    CW,
+    CH,
     MASCOT_W,
     MASCOT_H,
     STYLES,
+    GAITS,
+    FLOURISH,
+    CHEER,
     clampX,
+    decodeSprite,
+    resolveClip,
     createClawdEngine,
     wrapIpcInvoke,
-    buildClawdSvg,
     isExcludedEditor,
     findComposerBox,
     mountClawdMascot
