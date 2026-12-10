@@ -7,6 +7,8 @@
   <a href="#controls">Controls</a>
 </p>
 
+<p align="center"><img src="docs/hero.gif" alt="Clawd walking on Antigravity chat bar" width="640"></p>
+
 **Clawd** is a pixel-art companion that strolls along the top border of your **Antigravity IDE** chat composer bar and reacts in real time to what you and the AI agent are doing: glancing down while you type, working on a laptop or thinking while the agent runs, celebrating with confetti when a task finishes, wandering with random gaits and flourishes when idle, and meditating to sleep when left alone.
 
 > **Like Clawd? [Give Antigravity Clawd Mascot a star ⭐](https://github.com/JunKoii24/antigravity-clawd-mascot)** — click **Star** at the top right of this repository.
@@ -68,6 +70,15 @@ node manage-clawd.cjs install "C:\Path\To\Antigravity\resources\app.asar"
 </details>
 
 ## Moves & Animations
+
+| | | | |
+|:-:|:-:|:-:|:-:|
+| <img src="docs/think.gif" width="144" alt="thinking"> | <img src="docs/laptop.gif" width="144" alt="working on laptop"> | <img src="docs/wave.gif" width="144" alt="waving"> | <img src="docs/lightbulb.gif" width="144" alt="bright idea"> |
+| thinking | working | waving | bright idea |
+| <img src="docs/dance.gif" width="144" alt="dance"> | <img src="docs/breakdance.gif" width="144" alt="breakdance"> | <img src="docs/hula.gif" width="144" alt="hula"> | <img src="docs/jump.gif" width="144" alt="jump"> |
+| dance | breakdance | hula | jump |
+| <img src="docs/confetti.gif" width="144" alt="confetti"> | <img src="docs/meditate.gif" width="144" alt="meditate"> | <img src="docs/dizzy.gif" width="144" alt="dizzy"> | <img src="docs/crab.gif" width="144" alt="crab walk"> |
+| confetti / done | meditate / sleep | dizzy | crab walk |
 
 Uses the official **25 pixel sprites & 26 animation clips** from `clawd-quest` / `claude-pet`, rendered pixel-perfect on `<canvas width="48" height="40">` (`image-rendering: pixelated`):
 
