@@ -12,6 +12,7 @@
   const TYPING_TIMEOUT_MS = 1200;
   const DONE_DURATION_MS = 2400;
   const HAPPY_DURATION_MS = 1800;
+  const PAUSE_MS = 500;
   const SLEEP_AFTER_MS = 45000;
   const MAX_DT_MS = 100;
   const PREFS_KEY = 'agyClawdMascotPrefs.v1';
@@ -23,7 +24,7 @@
     ['sway', 3], ['lookAround', 3], ['LookingAroundEyesOnly', 2], ['turning', 3], ['point', 3], ['wave', 3],
     ['danceOnce', 3], ['excitedPick', 2], ['hula', 2], ['startHop', 2], ['Jumping', 2], ['breakOnce', 2],
     ['thinking', 1], ['lightbulb', 1], ['meditate', 1], ['danceCine', 1], ['confettiCine', 1], ['sparkCine', 1],
-    ['facepalm', 1], ['Dizzy', 1], ['breakCine', 1]
+    ['facepalm', 1], ['disappointed', 1], ['Dizzy', 1], ['breakCine', 1]
   ];
 
   const WORK_DESK = [['laptop', 5], ['desktop', 4], ['thinking', 3]];
@@ -168,7 +169,8 @@
     let lastActivityAt = now();
     let typingUntil = 0;
     let transientUntil = 0;
-    let nextDecisionAt = now() + 1800;
+    let pendingDoneCheer = null;
+    let nextDecisionAt = now() + PAUSE_MS;
     let pinned = Boolean(opts.pinned);
     let reducedMotion = Boolean(opts.reducedMotion);
     const recentClips = [];
@@ -260,6 +262,7 @@
       if (n > 0 || prev > 0) touch(t);
       if (n > 0) {
         transientUntil = 0;
+        pendingDoneCheer = null;
         targetX = null;
         setState('thinking');
         if (prev === 0) {
@@ -269,10 +272,20 @@
       } else if (prev > 0 && n === 0) {
         targetX = null;
         const cheer = CHEER[Math.floor(rand() * CHEER.length)] || 'danceOnce';
-        const dur = Math.max(DONE_DURATION_MS, clipDurationMs(resolveClip(cheer, spriteData)));
-        transientUntil = t + dur;
-        setState('done');
-        setClip(cheer, transientUntil);
+        if (clipName === 'laptop' || clipName === 'desktop') {
+          const outClip = clipName === 'laptop' ? 'laptopOut' : 'desktopOut';
+          const outDur = clipDurationMs(resolveClip(outClip, spriteData));
+          pendingDoneCheer = cheer;
+          transientUntil = t + outDur + Math.max(DONE_DURATION_MS, clipDurationMs(resolveClip(cheer, spriteData)));
+          setState('done');
+          setClip(outClip, t + outDur);
+        } else {
+          pendingDoneCheer = null;
+          const dur = Math.max(DONE_DURATION_MS, clipDurationMs(resolveClip(cheer, spriteData)));
+          transientUntil = t + dur;
+          setState('done');
+          setClip(cheer, transientUntil);
+        }
       }
     }
 
@@ -334,13 +347,17 @@
           if (Math.abs(targetX - x) <= stepPx) {
             x = targetX;
             targetX = null;
-            const beat = rand() < 0.65 ? pickWeighted(WORK_DESK, rand) : pickWeighted(WORK_BEATS, rand, recentClips);
-            setClip(beat, t + 3200 + Math.floor(rand() * 3500));
+            setClip('stand', t + PAUSE_MS);
           } else {
             x += Math.sign(targetX - x) * stepPx;
           }
         } else if (t >= clipUntil) {
-          if (canMove && rand() < 0.38) {
+          if (clipName === 'laptop' || clipName === 'desktop') {
+            const outClip = clipName === 'laptop' ? 'laptopOut' : 'desktopOut';
+            setClip(outClip, t + clipDurationMs(resolveClip(outClip, spriteData)));
+          } else if (clipName !== 'stand') {
+            setClip('stand', t + PAUSE_MS);
+          } else if (canMove && rand() < 0.38) {
             const dest = clampX(EDGE_PAD + rand() * (composerWidth - MASCOT_W - EDGE_PAD * 2), composerWidth, MASCOT_W);
             dir = dest >= x ? 1 : -1;
             targetX = dest;
@@ -355,6 +372,13 @@
       }
 
       if ((state === 'done' || state === 'happy') && t < transientUntil) {
+        if (state === 'done' && pendingDoneCheer && t >= clipUntil) {
+          const cheer = pendingDoneCheer;
+          pendingDoneCheer = null;
+          const dur = Math.max(DONE_DURATION_MS, clipDurationMs(resolveClip(cheer, spriteData)));
+          transientUntil = t + dur;
+          setClip(cheer, transientUntil);
+        }
         x = clampX(x, composerWidth, MASCOT_W);
         return state;
       }
@@ -379,7 +403,7 @@
           targetX = null;
           setState('idle');
           setClip('stand', 0);
-          nextDecisionAt = t + 1200 + Math.floor(rand() * 2300);
+          nextDecisionAt = t + PAUSE_MS;
         } else if (dt > 0) {
           const speed = GAIT_SPEED[clipName] || 48;
           const stepPx = (speed * dt) / 1000;
@@ -387,12 +411,8 @@
             x = targetX;
             targetX = null;
             setState('idle');
-            if (rand() < 0.42) {
-              startRandomFlourish(t);
-            } else {
-              setClip('stand', 0);
-              nextDecisionAt = t + 1200 + Math.floor(rand() * 2300);
-            }
+            setClip('stand', 0);
+            nextDecisionAt = t + PAUSE_MS;
           } else {
             x += Math.sign(targetX - x) * stepPx;
           }
@@ -402,7 +422,7 @@
         if (clipName !== 'stand') {
           if (t >= clipUntil) {
             setClip('stand', 0);
-            nextDecisionAt = t + 1200 + Math.floor(rand() * 2300);
+            nextDecisionAt = t + PAUSE_MS;
           }
         } else if (t >= nextDecisionAt) {
           if (canMove && rand() < 0.5) {

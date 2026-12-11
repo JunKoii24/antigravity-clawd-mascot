@@ -484,3 +484,45 @@ test('clawd-sleeping.svg is embedded and used when Clawd enters sleep state', ()
   assert.equal(engine.getState(), 'sleep');
   assert.equal(engine.getClip(), 'sleeping');
 });
+
+test('laptop/desktop play laptopOut/desktopOut when standing up and animations pause 500ms between moves', () => {
+  let clock = 0;
+  const seen = [];
+  const engine = createClawdEngine({
+    now: () => clock,
+    random: () => 0.1, // picks 'laptop' first in WORK_DESK
+    onClipChange: (c) => seen.push([clock, c])
+  });
+
+  // Start thinking -> laptop
+  engine.onAgents(1);
+  assert.equal(engine.getClip(), 'laptop');
+
+  // When laptop bout expires, it must play laptopOut first, then 500ms stand pause
+  clock = 10000;
+  engine.step(16, 400);
+  assert.equal(engine.getClip(), 'laptopOut');
+
+  clock += 700; // laptopOut (~562ms) finished -> 500ms stand pause
+  engine.step(16, 400);
+  assert.equal(engine.getClip(), 'stand');
+
+  clock += 300; // still within 500ms pause
+  engine.step(16, 400);
+  assert.equal(engine.getClip(), 'stand');
+
+  clock += 250; // > 500ms pause -> next beat starts
+  engine.step(16, 400);
+  assert.notEqual(engine.getClip(), 'stand');
+
+  // Force desktop, then finish agent -> must play desktopOut before done cheer
+  engine.setClip('desktop', 5000);
+  engine.onAgents(0);
+  assert.equal(engine.getState(), 'done');
+  assert.equal(engine.getClip(), 'desktopOut');
+
+  clock += 800; // desktopOut (~750ms) done -> switches to celebration cheer
+  engine.step(16, 400);
+  assert.equal(engine.getState(), 'done');
+  assert.notEqual(engine.getClip(), 'desktopOut');
+});
